@@ -93,7 +93,7 @@
               "highlightBG": "#ffff00",
               "patterns": [
                      {
-                            "pattern": "(\\w+) dealt the killing blow to",
+                            "pattern": "(\\w+(?:'s broodlings)?) dealt the killing blow to",
                             "type": "regex"
                      }
               ],

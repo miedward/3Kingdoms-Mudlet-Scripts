@@ -2,6 +2,20 @@
        {
               "isActive": "yes",
               "isFolder": "no",
+              "name": "damage summary",
+              "regex": "^/dmg$",
+              "script": ""
+       },
+       {
+              "isActive": "yes",
+              "isFolder": "no",
+              "name": "damage reset",
+              "regex": "^/dmg reset$",
+              "script": ""
+       },
+       {
+              "isActive": "yes",
+              "isFolder": "no",
               "name": "start mip",
               "regex": "^startMIP$",
               "script": ""

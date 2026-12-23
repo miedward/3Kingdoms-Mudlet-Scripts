@@ -1,22 +1,28 @@
 ThreeKlient = ThreeKlient or {}
 ThreeKlient.ui = ThreeKlient.ui or {}
-ThreeKlient.ui.vitalsContainer = ThreeKlient.ui.vitalsContainer or Adjustable.Container:new({name = "vitals", autoLoad = true}) 
-ThreeKlient.ui.colorMap = ThreeKlient.ui.colorMap or {
-  r = "red", y = "yellow", g = "green", c = "cyan", v = "violet"
+local colors = {
+  r = "red", y = "yellow", g = "lime", c = "cyan",
+  v = "violet", b = "blue", s = "silver",
 }
 ThreeKlient.ui.fontSize = ThreeKlient.ui.fontSize or 14
-ThreeKlient.ui.columns = ThreeKlient.ui.columns or 2
 
-local function replaceColor(color, value)
-  if ThreeKlient.ui.colorMap[color] then
-    color = ThreeKlient.ui.colorMap[color]
-    return "<" .. color .. ">" .. value .. "<reset>"
-  end
-  return color .. "-" .. value
+local function escapeHtml(value)
+  return (value:gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;"))
 end
 
-local function doColor(gline)
-  return string.gsub(gline, "<(.)([^>]+)>", replaceColor)
+local function formatGuildLine(line)
+  local parts, start = {}, 1
+  for first, color, value, after in line:gmatch("()<(.)([^>]+)>()") do
+    parts[#parts + 1] = escapeHtml(line:sub(start, first - 1))
+    local text = escapeHtml(value)
+    if colors[color] then
+      text = string.format('<span style="color: %s">%s</span>', colors[color], text)
+    end
+    parts[#parts + 1] = text
+    start = after
+  end
+  parts[#parts + 1] = escapeHtml(line:sub(start))
+  return table.concat(parts)
 end
 
 local function getGaugeCss(backgroundColor)
@@ -49,17 +55,8 @@ end
 
 
 function ThreeKlient.ui.setupVitals()
-  if not ThreeKlient.ui then
-    cecho("<red>ThreeKlient.ui is not defined!<reset>\n")
-    return
-  end
-
   local ui = ThreeKlient.ui
-  if not ui.vitalsContainer then
-    cecho("<red>Vitals container is missing!<reset>\n")
-    return
-  end
-
+  ui.vitalsContainer = ui.vitalsContainer or Adjustable.Container:new({name = "vitals", autoLoad = true})
   ui.vitalsHBox = ui.vitalsHBox or Geyser.HBox:new({
     name = "vitalsHBox",
     x = 0,
@@ -139,98 +136,48 @@ function ThreeKlient.ui.setupVitals()
   ui.gauges.enemyhp:setValue(100, 100, "<center>Enemy</center>")
   
   ui.gauges.gline1:setStyleSheet([[
-    background-color: 'black';
-    color: 'black';
+    background-color: black;
+    color: white;
     qproperty-alignment: 'AlignHCenter | AlignVCenter';
   ]])
   ui.gauges.gline1:setFontSize(ui.fontSize)
-  ui.gauges.gline1:echo("gline1")
   ui.gauges.gline2:setStyleSheet([[
-    color: 'black';
-    background-color: 'black';
+    color: white;
+    background-color: black;
     qproperty-alignment: 'AlignHCenter | AlignVCenter';
   ]])
   ui.gauges.gline2:setFontSize(ui.fontSize)
-  ui.gauges.gline2:echo("gline2")
   setFontSize(ThreeKlient.ui.fontSize)
 end
 
-local function updateVitalTitle(title)
-  local vitalsContainer = ThreeKlient.ui.vitalsContainer
-  if (title) then
-    vitalsContainer:setTitle(title)
-  end
-end
-
-local function updateVital(vitalType, currentValue, maxValue, name)
-  local gauges = ThreeKlient.ui.gauges
-  local gauge = gauges[vitalType]
-  local gaugetext = ""
-  local isNumeric = vitalType ~= "gline1" 
-    and vitalType ~= "gline2"
-
-  if gauge == nil then
-    return
-  end
-
-  if name ~= nil then
-    gaugetext = f[[<center>{name}</center>]]
-  else
-    gaugetext =  f[[<center>{tostring(currentValue)}</center>]]
-  end
-  if isNumeric then
-    if currentValue > maxValue then
-        gauge:setValue(currentValue % maxValue, maxValue, gaugetext)
-    else
-        gauge:setValue(currentValue, maxValue, gaugetext)
-    end
-  else
-    gauge:echo(name)
-  end
+local function updateGauge(gauge, current, maximum, label)
+  local display = label or (current and tostring(current)) or "—"
+  local fill = maximum and maximum > 0 and math.max(0, math.min(current or 0, maximum)) or 0
+  gauge:setValue(fill, maximum and maximum > 0 and maximum or 1,
+    "<center>" .. escapeHtml(display) .. "</center>")
 end
 
 function ThreeKlient.ui.onVitalsUpdate()
-  if not ThreeKlient.mip or not ThreeKlient.mip.vitals then
-    cecho("<red>Vitals data is missing!<reset>\n")
-    return
-  end
+  local ui = ThreeKlient.ui
+  if not ui.ready then return end
+
   local vitals = ThreeKlient.mip.vitals
-  if vitals.uptime and vitals.reboot and vitals.mudlag then
-    local title = "Uptime " .. vitals.uptime .. " Reboot in " .. vitals.reboot .. " (Mudlag " .. vitals.mudlag ..")"
-    updateVitalTitle(title)
-  end
-  if vitals.hpcur and vitals.hpmax then
-    updateVital("hp", vitals.hpcur, vitals.hpmax, nil)
-  end
-  
-  if vitals.spcur and vitals.spmax then
-    updateVital("sp", vitals.spcur, vitals.spmax, nil)
-  end
+  local status = {}
+  if vitals.uptime then status[#status + 1] = "Uptime " .. vitals.uptime end
+  if vitals.reboot then status[#status + 1] = "Reboot in " .. vitals.reboot end
+  if vitals.mudlag then status[#status + 1] = "Mudlag " .. vitals.mudlag end
+  ui.vitalsContainer:setTitle(#status > 0 and table.concat(status, " · ") or "Vitals")
 
-  if vitals.gp1cur and vitals.gp1max then
-    updateVital("gp1", vitals.gp1cur, vitals.gp1max, nil)
-  end
+  local gauges = ui.gauges
+  updateGauge(gauges.hp, vitals.hpcur, vitals.hpmax)
+  updateGauge(gauges.sp, vitals.spcur, vitals.spmax)
+  updateGauge(gauges.gp1, vitals.gp1cur, vitals.gp1max)
+  updateGauge(gauges.gp2, vitals.gp2cur, vitals.gp2max)
 
-  if vitals.gp2cur and vitals.gp2max then
-    updateVital("gp2", vitals.gp2cur, vitals.gp2max, nil)
-  end
+  local hasEnemy = ThreeKlient.mip.hasEnemy()
+  updateGauge(gauges.enemyhp, hasEnemy and vitals.enemyhp or nil, 100,
+    hasEnemy and vitals.enemyname or "Enemy")
 
-  if vitals.enemyname and vitals.enemyhp then
-    updateVital("enemyhp", vitals.enemyhp, 100, vitals.enemyname)
-  end
-
-  if vitals.gline1 then
-    local gline1str = doColor(vitals.gline1)
-    updateVital("gline1", nil, nil, gline1str)
-  end
-
-  if vitals.gline2 then
-    local gline2str = doColor(vitals.gline2)
-    updateVital("gline2", nil, nil, gline2str)
-  end
-
-  if ThreeKlient.mip.vitalUpdateHook then
-    ThreeKlient.mip.vitalUpdateHook()
-  end
+  gauges.gline1:echo(formatGuildLine(vitals.gline1 or ""))
+  gauges.gline2:echo(formatGuildLine(vitals.gline2 or ""))
 end
-

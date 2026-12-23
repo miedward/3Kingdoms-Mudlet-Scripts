@@ -1,1 +1,1 @@
-toggleHealbot()
+Siibot3k.toggleHealbot()

@@ -1,10 +1,10 @@
 {
-       "package": "siibot3k",
-       "title": "",
-       "description": "",
-       "version": "",
-       "author": "",
-       "icon": "",
-       "dependencies": "",
-       "outputFile": false
+    "package": "siibot3k",
+    "title": "3Kingdoms Sii guild add-on",
+    "description": "Optional Sii guild helpers for 3Klient, with opt-in automation.",
+    "version": "0.3.0",
+    "author": "3Klient contributors",
+    "icon": "",
+    "dependencies": "3Klient",
+    "outputFile": false
 }

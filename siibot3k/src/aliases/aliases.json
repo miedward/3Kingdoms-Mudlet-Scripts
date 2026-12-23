@@ -2,6 +2,13 @@
        {
               "isActive": "yes",
               "isFolder": "no",
+              "name": "sii automation",
+              "regex": "^/sii (on|off)$",
+              "script": ""
+       },
+       {
+              "isActive": "yes",
+              "isFolder": "no",
               "name": "set tank",
               "regex": "/tank (.*)",
               "script": ""
@@ -24,7 +31,7 @@
               "isActive": "yes",
               "isFolder": "no",
               "name": "toggle healbot",
-              "regex": "/healBot",
+              "regex": "^/healBot$",
               "script": ""
        },
        {

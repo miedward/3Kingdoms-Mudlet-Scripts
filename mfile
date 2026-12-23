@@ -1,10 +1,10 @@
 {
-       "package": "3Klient",
-       "title": "Scripts for 3Kingdoms MIP functionality and Gauges to parse character information",
-       "description": "",
-       "version": "",
-       "author": "Norea Armozel \u0026 Mike Edwards",
-       "icon": "",
-       "dependencies": "",
-       "outputFile": false
+    "package": "3Klient",
+    "title": "3Kingdoms vitals and chat for Mudlet",
+    "description": "Reads 3Kingdoms MIP for vitals, guild lines, chat, tells, room data, and server status. Includes optional speedwalking and combat routes.",
+    "version": "0.3.0",
+    "author": "Norea Armozel & Mike Edwards",
+    "icon": "",
+    "dependencies": "",
+    "outputFile": false
 }

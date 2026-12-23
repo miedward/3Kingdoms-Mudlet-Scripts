@@ -1,5 +1,1 @@
-if (bubbling) then
- send("wake hsima")
-send("bubble "..bubbleTarget.." "..bubbleThreshold)else
- return
-end
+if Siibot3k then Siibot3k.onBubbleNotice(true) end

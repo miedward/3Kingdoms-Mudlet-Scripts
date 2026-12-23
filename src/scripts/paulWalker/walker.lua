@@ -16,8 +16,7 @@ stepperBot.badmobs = stepperBot.badmobs or {}
 stepperBot.partyMembers = stepperBot.partyMembers or {}
 stepperBot.fighting = stepperBot.fighting or false
 
-stepperBot.partyMembers = { "hsima", "uq", "eddy", "eagleeyes", "hawkeyes" }
-stepperBot.badmobs = { "ron", "broodling", "storm servant", "valithyn", 
+stepperBot.badmobs = #stepperBot.badmobs > 0 and stepperBot.badmobs or { "ron", "broodling", "storm servant", "valithyn",
     "kinky-looking black mamba", "tholen", "white barn owl", "wandering spider",
     "tiny silver toaster", "avatar of", "aerial servant", "storm servant",
     "small wandering spider", "cargo truck named", "massive %a+ wolf", 
@@ -440,25 +439,18 @@ function walker_kill(event, mob)
 end
 
 function stepperBot.onExit()
-  inCombat = false
-  expandAlias("/stop")
-  saveWindowLayout()
-end
-local charName = "hsima"
-charName = getCharacterName()
-if not charName or charName == "" then
-  charName = "hsima"
+  walker_active = false
+  walker_killing = false
+  stepperBot.fighting = false
 end
 
-function stepperBot.onProfileLoad()
-  registerNamedEventHandler(charName, "stepperBot.onExit", "sysExitEvent", stepperBot.onExit)
-  registerNamedEventHandler(charName, "stepperBot.onDisconnect", "sysDisconnectionEvent", stepperBot.onExit)
-  registerNamedEventHandler(charName, "stepperBot.walkerKillingBlow", "walkerKillingBlow", walker_kb)
-  registerNamedEventHandler(charName, "stepperBot.walkerKill", "walkerKill", walker_kill)
-  registerNamedEventHandler(charName, "stepperBot.walkerPaul", "walkerPaul", paul_walker)
-  registerNamedEventHandler(charName, "stepperBot.walkerStep", "walkerStep", walker_step)
-end
+ThreeKlient = ThreeKlient or {}
+ThreeKlient.config = ThreeKlient.config or {user = "ThreeKlient"}
+local user = ThreeKlient.config.user
 
-registerNamedEventHandler(ThreeKlient.config.user, "stepperBot.onInstall", "sysInstall", stepperBot.onProfileLoad)
-registerNamedEventHandler(charName, "stepperBot.onProfileLoad", "sysLoadEvent", stepperBot.onProfileLoad)
-registerNamedEventHandler(charName, "stepperBot.onConnectionEvent", "sysConnectionEvent", stepperBot.onProfileLoad)
+registerNamedEventHandler(user, "stepperBot.onExit", "sysExitEvent", stepperBot.onExit)
+registerNamedEventHandler(user, "stepperBot.onDisconnect", "sysDisconnectionEvent", stepperBot.onExit)
+registerNamedEventHandler(user, "stepperBot.walkerKillingBlow", "walkerKillingBlow", walker_kb)
+registerNamedEventHandler(user, "stepperBot.walkerKill", "walkerKill", walker_kill)
+registerNamedEventHandler(user, "stepperBot.walkerPaul", "walkerPaul", paul_walker)
+registerNamedEventHandler(user, "stepperBot.walkerStep", "walkerStep", walker_step)

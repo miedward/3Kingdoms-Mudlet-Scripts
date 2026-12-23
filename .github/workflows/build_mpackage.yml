@@ -1,16 +1,29 @@
-name: 3Klient Package Release Build
+name: 3Kingdoms package build
 
 on:
+  pull_request:
   push:
     branches:
       - main
       - 'releases/**'
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
 jobs:
   Build:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v3
+        uses: actions/checkout@v4
+      - name: Install Lua 5.1
+        run: sudo apt-get update && sudo apt-get install -y lua5.1
+      - name: Check Lua syntax and run regression tests
+        run: |
+          find src siibot3k/src -name '*.lua' -exec luac5.1 -p {} +
+          lua5.1 tests/regression.lua
       - name: Muddle 3Klient
         uses: demonnic/build-with-muddler@v1.4
       - name: Muddle Siibot
@@ -21,18 +34,47 @@ jobs:
         uses: demonnic/build-with-muddler@v1.4
         with:
           workingDir: ${{ github.workspace }}/farming3k
-      - name: Publish mpackage to Releases
-        id: publish
-        uses: softprops/action-gh-release@v2
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
         with:
-          tag_name: v0.2.0  # Specify your desired tag version
-          name: Release v0.2.0  # Specify release name
-          body: |
-            Test Release of 3Klient mpackage release
-          draft: false
-          prerelease: true
+          name: mudlet-packages
+          if-no-files-found: error
+          path: |
+            build/3Klient.mpackage
+            siibot3k/build/siibot3k.mpackage
+            farming3k/build/Farming3k.mpackage
+
+  Release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: Build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Verify versions
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          tag = os.environ["GITHUB_REF_NAME"]
+          for path in (Path("mfile"), Path("siibot3k/mfile")):
+              version = json.loads(path.read_text())["version"]
+              if tag != f"v{version}":
+                  raise SystemExit(f"{path} contains {version}, expected the version in {tag}")
+          PY
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: mudlet-packages
+      - name: Publish packages to Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          fail_on_unmatched_files: true
           files: |
             build/3Klient.mpackage
             siibot3k/build/siibot3k.mpackage

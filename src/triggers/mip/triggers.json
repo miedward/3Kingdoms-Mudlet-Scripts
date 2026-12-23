@@ -5,7 +5,7 @@
               "isFolder": "no",
               "multiline": "no",
               "multilineDelta": "0",
-              "matchall": "yes",
+              "matchall": "no",
               "filter": "no",
               "fireLength": "0",
               "highlight": "no",
@@ -13,7 +13,7 @@
               "highlightBG": "#ffff00",
               "patterns": [
                      {
-                            "pattern": "#K%([0-9]{5,5})([0-9]{3,3})([A-Z]{3,3})",
+                            "pattern": "#K%[0-9]{8}[A-Z]{3}",
                             "type": "regex"
                      }
               ],

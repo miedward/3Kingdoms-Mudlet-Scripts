@@ -1,75 +1,44 @@
 ThreeKlient = ThreeKlient or {}
 ThreeKlient.ui = ThreeKlient.ui or {}
+ThreeKlient.config = ThreeKlient.config or {user = "ThreeKlient"}
 
-ThreeKlient.config = ThreeKlient.config or { user = "ThreeKlient" }
-ThreeKlient.eventHandlers = {
-    -- basic events
-    {"ThreeKlientCharVitals", "ThreeKlient.ui.onVitalsUpdate", nil},
-    -- ui handlers
-    {"ThreeKlientLoaded", "ThreeKlient.ui.setup", nil},
-    -- package events
-    {"ThreeKlientInstalled", "ThreeKlient.ui.setup", nil},
-    {"ThreeKlientUninstalled", "ThreeKlient.ui.tearDown", nil},
-}
-
-function ThreeKlient.registerEventHandlers()
-    for i, v in ipairs(ThreeKlient.eventHandlers) do
-        if v[3] == nil then
-            local handlerID = registerAnonymousEventHandler(v[1], v[2])
-            if handlerID then
-                v[3] = handlerID
-            else
-                cecho(string.format("<red>Failed to register event handler: %s -> %s<reset>\n", v[1], v[2]))
-            end
-        end
-    end
+local user = ThreeKlient.config.user
+local function setupUI()
+  ThreeKlient.ui.setup()
 end
 
-function ThreeKlient.deregisterEventHandlers()
-    for i, v in ipairs(ThreeKlient.eventHandlers) do
-        if v[3] ~= nil then
-            killAnonymousEventHandler(v[3])
-            v[3] = nil
-        end
-    end
+local function updateUI()
+  if ThreeKlient.ui.onVitalsUpdate then ThreeKlient.ui.onVitalsUpdate() end
 end
 
-local function onInstall(_, package)
-    if string.lower(package) ~= "3klient" then
-        return
-    end
-    ThreeKlient.registerEventHandlers()
+local function onInstall(_, packageName)
+  if packageName:lower() == "3klient" then
     raiseEvent("ThreeKlientInstalled")
-    cecho("<green>Installed 3Klient.<reset>\n")
+  end
 end
 
-local function onUninstall(_, package)
-    if string.lower(package) ~= "3klient" then
-        return
-    end
-    ThreeKlient.deregisterEventHandlers()
-    raiseEvent("ThreeKlientUninstalled")
-    cecho("<red>Uninstalled 3Klient.<reset>\n")
+local function onUninstall(_, packageName)
+  if packageName:lower() ~= "3klient" then return end
+
+  local ok, err = true, nil
+  if ThreeKlient.ui.tearDown then ok, err = pcall(ThreeKlient.ui.tearDown) end
+  deleteAllNamedEventHandlers(user)
+  deleteAllNamedTimers(user)
+  raiseEvent("ThreeKlientUninstalled")
+  if not ok then error(err) end
 end
 
-local function onProfileLoad()
-    -- Check if UI script exists before proceeding
-    if type(ThreeKlient.ui) ~= "table" then
-        cecho("<red>ThreeKlient UI script is missing or not yet loaded. Deferring event registration.<reset>\n")
-        tempTimer(1, onProfileLoad)  -- Retry in 1 second
-        return
-    end
-
-    local success, err = pcall(ThreeKlient.registerEventHandlers)
-    if success then
-        raiseEvent("ThreeKlientLoaded")
-        cecho("<green>Loaded 3Klient.<reset>\n")
-    else
-        cecho(string.format("<red>Error loading 3Klient: %s<reset>\n", err))
-    end
-end
-
-
-registerNamedEventHandler(ThreeKlient.config.user, "ThreeKlientInstall", "sysInstall", onInstall)
-registerNamedEventHandler(ThreeKlient.config.user, "ThreeKlientLoad", "sysLoadEvent", onProfileLoad)
-registerNamedEventHandler(ThreeKlient.config.user, "ThreeKlientUninstall", "sysUninstall", onUninstall)
+registerNamedEventHandler(user, "ThreeKlientInstall", "sysInstall", onInstall)
+registerNamedEventHandler(user, "ThreeKlientLoad", "sysLoadEvent", function()
+  raiseEvent("ThreeKlientLoaded")
+end)
+registerNamedEventHandler(user, "ThreeKlientUninstall", "sysUninstall", onUninstall)
+registerNamedEventHandler(user, "ThreeKlientLoadedUI", "ThreeKlientLoaded", setupUI)
+registerNamedEventHandler(user, "ThreeKlientInstalledUI", "ThreeKlientInstalled", setupUI)
+registerNamedEventHandler(user, "ThreeKlientVitalsUI", "ThreeKlientCharVitals", updateUI)
+registerNamedEventHandler(user, "ThreeKlientStatusUI", "mip.vitals", updateUI)
+registerNamedEventHandler(user, "ThreeKlientCombatUI", "ThreeKlientCombatChanged", updateUI)
+registerNamedEventHandler(user, "ThreeKlientSessionUI", "ThreeKlientSessionReset", updateUI)
+registerNamedEventHandler(user, "ThreeKlientExitUI", "sysExitEvent", function()
+  if ThreeKlient.ui.ready then saveWindowLayout() end
+end)

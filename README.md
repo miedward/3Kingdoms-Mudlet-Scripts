@@ -1,62 +1,61 @@
-This plugin is an implementation of the MIP protocol (see PortalMIP9.pdf) developed for 3Kingdoms 
-by Gameaxle Software and implemented by a number of other muds.
+# 3Klient for Mudlet
 
-Currently implmented features are:
-- hpbars with hp, sp, gp1, gp2, enemy name and hp, gline1 and gline2 support
-- basic chat monitor (though emotes look odd) in screen reader targetable pop out window
+3Klient adds MIP vitals, guild status, chat, and tells to Mudlet profiles connected to 3Kingdoms. The repository also contains the optional [Sii guild add-on](siibot3k/README.md) and a separate farming package.
 
-The portal MIP hides your hpbar by default so to integrate this into an existing mudlet ecosystem
-you'll probably need to implement two things.  One is a hook that is called when the mip updates
-the hpbar window.  This is an example that uses the enemyname to determine if the player is
-in combat or not.
+## Install and connect
 
-function ThreeKlient.mip.vitalUpdateHook()
-  local vitals=ThreeKlient.mip.vitals
-  if vitals.enemyname and string.len(vitals.enemyname) == 1 then
-    inCombat = false
-  else
-    inCombat = true
-  end 
-end
+1. Install `3Klient.mpackage` in your 3Kingdoms profile using Mudlet's Package Manager.
+2. Log in or reconnect. The package starts MIP on the 3Kingdoms welcome message. If you installed it while already logged in, enter `startMIP` once at the Mudlet command line. Remove the old `dumbFudge` package if you installed it for reconnects.
+3. Incoming MIP chat and tells appear in the dockable chat monitor. Vitals, guild lines, and enemy status appear in the adjustable vitals window. 3Kingdoms can suppress the plain-text HP bar while MIP is active.
 
-The other is a ticker to do things that should happen once a round.  On 3kingdoms a round is
-two seconds long so you would want to define a two second timer.  Then in that timer define
-anything you would normally trigger off an hpbar.  For example I copied these existing
-functions from my hpbar trigger and redefined them using the mip vitals table.
+Use Mudlet 4.20 or later as the target for repository installation. A live 3Kingdoms smoke test on the Mudlet versions you intend to support is part of release verification.
 
-local vitals = ThreeKlient.mip.vitals
-if vitals.hpcur and vitals.hpmax then
-  checkHP(vitals.hpcur, vitals.hpmax)
-end
-if vitals.spcur and vitals.spmax then
-  checkSP(vitals.spcur, vitals.spmax)
-end
-if vitals.gp1cur and vitals.gp1max then
-  checkFort(vitals.gp1cur, vitals.gp1max)
-end
-if vitals.gp2cur and vitals.gp2max then
-  checkControlLevel(tonumber(vitals.gp2cur), tonumber(vitals.gp2max))
-end
+## MIP coverage
 
-There is a ticker included with some hooks defined as above, but you might want to make your own or do other things once a round.
+The handshake uses the 3Kingdoms `3klient` command and requests line feeds. The receiver checks the current session code and counts the three-letter opcode as part of the frame length. It removes handled frames from the console, including frames next to ordinary text. Frames for other sessions and malformed or unsupported frames stay visible.
 
-A speedwalker and a stepper are included with some common 3k areas and paths.
-Currently the party functionality involves editing the scripts by hand to include your party members and sometimes oddly named followers under the "Scripts" menu and then open "paulWalker" and then click on the "walker" script.  Toward the top there is a line like the following which needs to contain the lowercase names of all party members except you.  You can replace a name which is there or follow the list syntax
-stepperBot.partyMembers = { "hsima", "uq", "eddy", "eagleeyes", "hawkeyes" }
-if you don't it will skip the room any time it sees a player who isn't on this list.
+| Frames | Behavior |
+| --- | --- |
+| `FFF` | Merges HP, SP, both guild-point pools, both guild lines, and enemy name and health. Accepts Portal's compact form (for example `A322~B472`) and the alternating field/value form used by this project's earlier parser (`A~322~B~472`). The attacker image identifier is exposed as `vitals.attimg` for other scripts. |
+| `CAA`, `BAB` | Displays chat and incoming and outgoing tells while preserving empty fields and the message body. |
+| `AAC`, `AAF`, `BAE` | Updates the vitals window title with reboot time, uptime, and lag as each value arrives. |
+| `BAD`, `DDD` | Caches the room description and parsed exits. For an initialized mapper prompt, also populates `map.prompt` and raises `onNewRoom` when exits arrive for a known room. |
 
-The line below it in the same script file needs to contain any mobs you don't want to fight
-stepperBot.badmobs = { "ron", "broodling", "storm servant", "valithyn", 
-    "kinky-looking black mamba", "tholen", "white barn owl", "wandering spider",
-    "tiny silver toaster", "avatar of", "aerial servant", "storm servant",
-    "small wandering spider", "cargo truck named", "massive %a+ wolf", 
-    "game hunter", "park ranger", "packy the packmule", "tank named", 
-    "sugger support mech", "permit officer", "vampire", "asp caterpillar",
-    "bunyip", "three headed", "droid", "puddle of slime", "squire", 
-    "phr", "queen's elite guardswoman", "princess qi", "alphabet serial killer",
-    "cleric of lathander", "support mech", "truck named", "jeep named" }
-Currently this is mine and it is hard coded so that's not ideal.  Making this more user friendly is high on my todo list.
+The package handles eight of the 24 top-level message types in [Portal MIP v9](https://www.gameaxle.com/PortalMIP9.pdf). The other types cover sound and media, downloads and file transfer, editing, special text, gauge labels, and captions.
 
-As of mudlet 4.19.1 I am seeing an issue when I reconnect to 3k where a lot of things stop working. Easy fix is to "close profile" and then open again.  If you install dumbFudge.xml with the package manager it will fix the things I noticed not working after reconnect (stepper and chat monitor).  If there are other things you notice, please open an issue and I'll see what I can do.  Working with the mudlet team to figure out what is causing the odd behavior.
+## Script integration
 
-Oh, and if you include dumbFudge in the 3klient package it doesn't work.  It's odd.
+- Read the current values from `ThreeKlient.mip.vitals` and use `ThreeKlient.mip.hasEnemy()` for combat state. A killing blow to your current target clears it immediately. A repeated MIP report for that target is ignored until the server sends a target clear. A different MIP target can start combat immediately. Cached protocol state clears when connecting, disconnecting, or restarting MIP.
+- Subscribe to `ThreeKlientCombatChanged` to receive the current and previous target names. An empty name indicates no active target.
+- Subscribe to `ThreeKlientCharVitals` for composite updates, `mip.vitals` for server status, `ThreeKlientSessionReset` for session resets, and `ThreeKlientRound` for the two-second ticker.
+- Existing scripts can still assign `ThreeKlient.mip.vitalUpdateHook`. It runs once per accepted composite frame. The ticker retains its compatibility calls to profile functions such as `checkHP` and `checkSP`.
+- Room data is available as `ThreeKlient.mip.room` and `ThreeKlient.mip.exits`. The latter is an array of exit commands.
+
+## Optional gameplay tools
+
+The speedwalker and combat stepper include routes for common 3Kingdoms areas. The stepper starts when you invoke `/hunt` and stops with `/stop` or on disconnect. Set `stepperBot.partyMembers` to the lowercase names of your party members and named followers before using it. The stepper skips rooms containing a player outside that list. Edit `stepperBot.badmobs` to adjust which mobs it skips.
+
+Install the Sii add-on after 3Klient if you play that guild. Its automatic command sending starts disabled. See the [Sii README](siibot3k/README.md) for the controls.
+
+## Damage tracking with the Numbers VAF
+
+If your 3Kingdoms character has the **Numbers VAF** enabled, 3Klient can summarize the damage your character deals. It reads combat lines such as `You hit training dummy 3 times for 1,200 damage.` from the main console. [3Kingdoms VAF rewards](https://3k.org/support/vafs/index.php)
+
+- `/dmg` shows session totals, a session breakdown by target name, and the current fight or most recently completed fight.
+- `/dmg reset` clears the session totals and fight history. Use it before comparing two weapons or setups.
+
+The trigger accepts both `1 time` and plural `times` reports. Each report adds the damage and hit count shown by the game. The **attacks** count is the number of reports. For example, three hits for 1,200 damage on one line contribute one attack and one damage sample of 1,200.
+
+Zero-damage reports count as attempts and are included in the minimum, maximum, average, and population standard deviation. The summary breaks out zero-damage attacks and shows the average on damaging attacks when both kinds are present. These counts reflect the reports Mudlet receives, so an attempt without a matching message is absent.
+
+Any matching killing-blow message closes the current fight. An unrelated kill can split a fight, and leaving a fight without a killing-blow message can merge its totals into the next one. Session totals stay in memory across reconnects until you reset them or close the profile.
+
+## Build and release
+
+Run `lua5.1 tests/regression.lua` from the repository root. CI checks Lua syntax, runs the regression tests, builds all three `.mpackage` files with Muddler, and uploads them as workflow artifacts. Before releasing, test a fresh Mudlet profile through install, login, reconnect, uninstall, and reinstall. Verify gauges, chat, tells, and a basic Sii session against live 3Kingdoms traffic.
+
+For a release, set the same version in the 3Klient and Sii `mfile` manifests and push the matching `v<version>` tag. GitHub Actions publishes the packages to that tag. The [Mudlet Package Repository](https://github.com/Mudlet/mudlet-package-repository#submit-a-package) accepts the built archive through its upload page or a pull request.
+
+## License
+
+The original 3Kingdoms-Mudlet-Scripts code is available under the [MIT License](LICENSE). Each Mudlet package includes a copy. The bundled Portal MIP specification is provided under its own terms.

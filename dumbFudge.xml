@@ -4,8 +4,9 @@
 	<TriggerPackage>
 		<Trigger isActive="yes" isFolder="no" isTempTrigger="no" isMultiline="no" isPerlSlashGOption="no" isColorizerTrigger="no" isFilterTrigger="no" isSoundTrigger="no" isColorTrigger="no" isColorTriggerFg="no" isColorTriggerBg="no">
 			<name>dumbFudge</name>
-			<script>stepperBot.onProfileLoad()
-			expandAlias("startMIP")</script>
+			<script>if ThreeKlient and ThreeKlient.mip and not ThreeKlient.mip.sessionCode then
+				expandAlias("startMIP")
+			end</script>
 			<triggerType>0</triggerType>
 			<conditonLineDelta>0</conditonLineDelta>
 			<mStayOpen>0</mStayOpen>

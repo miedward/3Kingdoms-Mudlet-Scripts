@@ -1,131 +1,134 @@
+Siibot3k = Siibot3k or {}
+local sii = Siibot3k
+sii.config = sii.config or {}
+local automationEnabled = false
 
-lastEnemyHealth=100
-lastMitigateLevel=5
-lastBloodRushLevel=0
-lastBoostLevel=0
-lastPerceiveLevel=0
-lastRootLevel=0
-lastAmplifyLevel=0
-maxAmplifyLevel=0
-maxBloodRushLevel=0
-maxRootLevel=0
-maxBoostLevel=0
+local lastEnemyHealth = 100
+local lastMitigateLevel = 5
+local lastBloodRushLevel = 0
+local lastBoostLevel = 0
+local lastPerceiveLevel = 0
+local lastRootLevel = 0
+local lastAmplifyLevel = 0
+local maxAmplifyLevel = 0
+local maxBloodRushLevel = 0
+local maxRootLevel = 0
+local maxBoostLevel = 0
 
-shielding=false
-tanking=false
-brawling=false
-inCombat=false
-totalBrawlerDamage=0
-highBrawlerHit=0
-lowBrawlerHit=10000
-totalBrawlerRounds=0
-brawlerdpr=0
+local shielding = false
+local tanking = false
+local brawling = false
+local combatStartHandled = false
+local totalBrawlerDamage = 0
+local highBrawlerHit = 0
+local lowBrawlerHit = 10000
+local totalBrawlerRounds = 0
+local brawlerdpr = 0
 
-totalDamageDone=0
-totalRounds=0
+local totalDamageDone = 0
+local totalRounds = 0
 
-lastControlLevel="Com"
-controlNum=18
-debugFlag=false
-broodlings=0
-maxBroodlings="22"
-corpseHog=1
-eminating=false
-wrangling=false
-flying=false
-wrangled=false
-overload=false
-regen=1
-partyspam=false
-infesting=false
-healbot=true
-ktrig=true
-boosting=true
-assaulting=true
-malicious=false
-maliced=false
-dogging=false
-hitting=false
-bubbling=false
-bubbleTarget="eradan"
-bubbleThreshold=220
-tankname=false
-myFortitude = 1000
-conditions = {}
+local lastControlLevel = 0
+local controlNum = 18
+local debugFlag = false
+local broodlings = 0
+local maxBroodlings = "22"
+local corpseHog = 1
+local eminating = false
+local wrangling = false
+local flying = false
+local wrangled = false
+local overload = false
+local regen = 1
+local partyspam = false
+local infesting = false
+local healbot = false
+local ktrig = true
+local boosting = true
+local assaulting = true
+local malicious = false
+local maliced = false
+local dogging = false
+local hitting = false
+local bubbling = false
+local bubbleTarget = "none"
+local bubbleThreshold = 220
+local tankname = false
+local myFortitude =  1000
+local conditions =  {}
 
-function SendNoEcho(stuff)
+local function sendCommand(stuff)
     send(stuff, false)
 end
 
-function doNewBroodling()
+function sii.doNewBroodling()
  broodlings=broodlings+1
- SendNoEcho("brood name ",(broodlings))
+ sendCommand("brood name " .. broodlings)
 end
 
-function printMenu()
+function sii.printMenu()
 
-SendNoEcho("ptell ---------------------------------------")
-SendNoEcho("ptell |..........HSIMA'S MENU...............|")
-SendNoEcho("ptell |.....................................|")
-SendNoEcho("ptell |.........PTELL MENU: This Screen.....|")
-SendNoEcho("ptell |.PTELL BUBBLE NEW #: Create bubble ..|")
-SendNoEcho("ptell |.....................trigger at X....|")
-SendNoEcho("ptell |.PTELL BUBBLE SET #: Set bubble .....|")
-SendNoEcho("ptell |.....................trigger at X....|")
-SendNoEcho("ptell |PTELL BUBBLE STATUS: Print current #.|")
-SendNoEcho("ptell |...........OW HSIMA: Mitigate you....|")
-SendNoEcho("ptell |.....................(reduce damage).|")
-SendNoEcho("ptell |..........TAP HSIMA: Amplify you.....|")
-SendNoEcho("ptell |.....................(and your party)|")
-SendNoEcho("ptell |..........BEG HSIMA: control heal....|")
-SendNoEcho("ptell |.......PTELL FOLLOW: For re-follow...|")
-SendNoEcho("ptell |......PTELL CONTROL: Control Level...|")
-SendNoEcho("ptell |.....................................|")
-SendNoEcho("ptell ---------------------------------------")
+sendCommand("ptell ---------------------------------------")
+sendCommand("ptell |..........SII MENU...............|")
+sendCommand("ptell |.....................................|")
+sendCommand("ptell |.........PTELL MENU: This Screen.....|")
+sendCommand("ptell |.PTELL BUBBLE NEW #: Create bubble ..|")
+sendCommand("ptell |.....................trigger at X....|")
+sendCommand("ptell |.PTELL BUBBLE SET #: Set bubble .....|")
+sendCommand("ptell |.....................trigger at X....|")
+sendCommand("ptell |PTELL BUBBLE STATUS: Print current #.|")
+sendCommand("ptell |...........OW <SII>: Mitigate you....|")
+sendCommand("ptell |.....................(reduce damage).|")
+sendCommand("ptell |..........TAP <SII>: Amplify you.....|")
+sendCommand("ptell |.....................(and your party)|")
+sendCommand("ptell |..........BEG <SII>: control heal....|")
+sendCommand("ptell |.......PTELL FOLLOW: For re-follow...|")
+sendCommand("ptell |......PTELL CONTROL: Control Level...|")
+sendCommand("ptell |.....................................|")
+sendCommand("ptell ---------------------------------------")
 
 end
 
-function checkCombatStart()
-  
-  
-  if (not inCombat) then
-  	SendNoEcho("subvert")
+function sii.checkCombatStart()
+  if not sii.automationIsEnabled() then return end
+  if ThreeKlient.mip.hasEnemy() and not combatStartHandled then
+    combatStartHandled = true
+    sendCommand("subvert")
   	if (tankname) then
-        SendNoEcho("amplify "..tankname)
+        sendCommand("amplify "..tankname)
   	end
   	if (lastBloodRushLevel > 0) then
-	  	SendNoEcho("bloodrush")
+        sendCommand("bloodrush")
   	end
   	if (lastRootLevel > 0) then
-	  	SendNoEcho("root brood")
+        sendCommand("root brood")
   	end
 
-  	inCombat = true
   end
 end
 
-function checkControlLevel(currentLevel,maxLevel)
-	if (currentLevel and maxLevel and currentLevel ~= lastControlLevel) then
+function sii.checkControlLevel(currentLevel,maxLevel)
+	if (currentLevel and maxLevel and maxLevel > 0) then
 	 lastControlLevel=currentLevel
    controlNum = (currentLevel/maxLevel) * (100) 
    controlNum = math.floor(controlNum + 0.5)
 	end
 end
 
-function toggleCorpsehog()
+function sii.toggleCorpsehog()
  if (corpseHog > 0) then
   corpseHog=0
-  SendNoEcho("pt Leaving Corpses Now, Still Enveloping")
+  sendCommand("pt Leaving Corpses Now, Still Enveloping")
  elseif ( corpseHog == 0 ) then
   corpseHog=-1
-  SendNoEcho("pt Not going anything to corpses.")
+  sendCommand("pt Not going anything to corpses.")
  elseif ( corpseHog < 0 ) then
   corpseHog=1
-  SendNoEcho("pt Destroying corpses after Enveloping.")
+  sendCommand("pt Destroying corpses after Enveloping.")
   end
 end
 
-function echoBroodLevel(currentLevel)
+function sii.echoBroodLevel(currentLevel)
 if (debugFlag) then
  echo("\n"..currentLevel..".."..broodlings)
 end
@@ -134,63 +137,63 @@ if (currentLevel ~= broodlings) then
 end
 end
 
-function toggleTanking()
+function sii.toggleTanking()
 
   if (tanking) then
    tanking=false
-   SendNoEcho("pt Healing mode now: Normal")
+   sendCommand("pt Healing mode now: Normal")
   else
    tanking=true
-   SendNoEcho("focus prevent enormous")
-   SendNoEcho("pt Healing mode now: High SP Efficiency Tanking")
+   sendCommand("focus prevent enormous")
+   sendCommand("pt Healing mode now: High SP Efficiency Tanking")
   end
 end
 
-function toggleHitting()
+function sii.toggleHitting()
  if (corpseHog > 0) then
 	echo("\nTurn down corpsehog before turning on hitting mode.")
  else
   if (hitting) then
    hitting=false
-   SendNoEcho("pt Corpse mode now: Tank")
+   sendCommand("pt Corpse mode now: Tank")
   else
    hitting=true
-   SendNoEcho("pt Corpse mode now: Hitter")
+   sendCommand("pt Corpse mode now: Hitter")
   end
  end
 end
 
-function toggleAssaulting()
+function sii.toggleAssaulting()
  if (assaulting) then
   assaulting=false
-  SendNoEcho("pt Autoassaulting Off")
+  sendCommand("pt Autoassaulting Off")
  else
   assaulting=true
-  SendNoEcho("pt Autoassaulting On")
+  sendCommand("pt Autoassaulting On")
  end
 end
 
-function toggleDogging()
+function sii.toggleDogging()
  if (dogging) then
   dogging=false
-  SendNoEcho("pt Corpse mode now: No Dog")
+  sendCommand("pt Corpse mode now: No Dog")
  else
   dogging=true
-  SendNoEcho("pt Corpse mode now: Dog Hog")
+  sendCommand("pt Corpse mode now: Dog Hog")
  end
 end
 
-function toggleInfesting()
+function sii.toggleInfesting()
  if (infesting) then
   infesting=false
-  SendNoEcho("pt Infesting Disabled")
+  sendCommand("pt Infesting Disabled")
  else
   infesting=true
-  SendNoEcho("pt Infesting Enabled")
+  sendCommand("pt Infesting Enabled")
  end
 end
 
-function toggleWrangling()
+function sii.toggleWrangling()
  if (wrangling) then
   wrangling=false
   echo("\nWrangling Disabled")
@@ -200,7 +203,7 @@ function toggleWrangling()
  end
 end
 
-function toggleMalice()
+function sii.toggleMalice()
  if (malicious) then
   malicious=false
   echo("\nMalice Disabled")
@@ -210,7 +213,7 @@ function toggleMalice()
  end
 end
 
-function toggleBoosting()
+function sii.toggleBoosting()
  if (boosting) then
   boosting=false
   echo("\nBoosting Disabled")
@@ -220,17 +223,17 @@ function toggleBoosting()
  end
 end
 
-function toggleFlying()
+function sii.toggleFlying()
  if (flying) then
   flying=false
-  SendNoEcho("pt Flying Disabled")
+  sendCommand("pt Flying Disabled")
  else
   flying=true
-  SendNoEcho("pt Flying Enabled")
+  sendCommand("pt Flying Enabled")
  end
 end
 
-function toggleHealbot()
+function sii.toggleHealbot()
  if (healbot) then
   healbot=false
   echo("\nHealbot Disabled")
@@ -240,7 +243,7 @@ function toggleHealbot()
  end
 end
 
-function togglePartyspam()
+function sii.togglePartyspam()
  if (partyspam) then
   partyspam=false
   echo("\nPartyspam Disabled")
@@ -250,7 +253,7 @@ function togglePartyspam()
  end
 end
 
-function toggleEminating()
+function sii.toggleEminating()
  if (corpseHog > 0) then
 	echo("\nTurn down corpsehog before turning on eminating.")
  else
@@ -264,27 +267,27 @@ function toggleEminating()
  end
 end
 
-function setRegen(currentRegenLevel)
+function sii.setRegen(currentRegenLevel)
 
  if regen ~= currentRegenLevel then
   regen=currentRegenLevel
   if (regen == 1) then
-	SendNoEcho("4")
+	sendCommand("4")
   end
   if (regen == 2) then
-	SendNoEcho("6")
+	sendCommand("6")
   end
   if (regen == 3) then
-	SendNoEcho("7")
+	sendCommand("7")
   end
   if (regen == 4) then
-	SendNoEcho("8")
+	sendCommand("8")
   end
   if (regen == 5) then
-	SendNoEcho("9")
+	sendCommand("9")
   end
   if (regen == 6) then
-	SendNoEcho("10")
+	sendCommand("10")
   end
   
  else
@@ -292,149 +295,151 @@ function setRegen(currentRegenLevel)
  end
 end
 
-function toggleOverload()
+function sii.wakeConfiguredTarget()
+  local target = sii.config.wakeTarget
+  if type(target) == "string" and target:match("^%a[%w%-]*$") then
+    sendCommand("wake " .. target)
+  end
+end
+
+function sii.toggleOverload()
  if (overload) then
   overload=false
-  SendNoEcho("overload off")
+  sendCommand("overload off")
   echo("\nOverload Disabled")
  else
   overload=true
-  SendNoEcho("overload on")
-  SendNoEcho("wake hsima")
-  SendNoEcho("wake hsima")
-  SendNoEcho("wake hsima")
-  SendNoEcho("wake hsima")
-  SendNoEcho("ptell Red Warrior is about to DIE!")
+  sendCommand("overload on")
+  sii.wakeConfiguredTarget()
+  sendCommand("ptell I am about to die!")
   echo("\nOverload Enabled")
  end
 end
 
-function checkHP(currentHP, maxHP)
+function sii.checkHP(currentHP, maxHP)
+  if not healbot or not currentHP or not maxHP or maxHP <= 0 then return end
 
 
-  hurtHP1 = maxHP * .99 
-  hurtHP2 = maxHP * .95 
-  hurtHP3 = maxHP * .90 
-  hurtHP4 = maxHP * .85 
-  hurtHP5 = maxHP * .80 
-  hurtHP6 = maxHP * .75 
-  dodgeHP = maxHP * .40
-  dyingHP = maxHP * .30
+  local hurtHP1 =  maxHP * .99
+  local hurtHP2 =  maxHP * .95
+  local hurtHP3 =  maxHP * .90
+  local hurtHP4 =  maxHP * .85
+  local hurtHP5 =  maxHP * .80
+  local hurtHP6 =  maxHP * .75
+  local dodgeHP =  maxHP * .40
+  local dyingHP =  maxHP * .30
 
 
   if ( healbot and (currentHP > hurtHP1) ) then
-	setRegen(1)
+	sii.setRegen(1)
   end
   if ( healbot and (currentHP > hurtHP2) and (currentHP < hurtHP1) ) then
-	setRegen(2)
+	sii.setRegen(2)
   end
   if ( healbot and (currentHP > hurtHP3) and (currentHP < hurtHP2) ) then
-	setRegen(3)
+	sii.setRegen(3)
   end
   if ( healbot and (currentHP > hurtHP4) and (currentHP < hurtHP3) ) then
-	setRegen(4)
+	sii.setRegen(4)
   end
   if ( healbot and (currentHP > hurtHP5) and (currentHP < hurtHP4) ) then
-	setRegen(5)
+	sii.setRegen(5)
   end
   if ( healbot and (currentHP < hurtHP5) ) then
-	setRegen(6)
+	sii.setRegen(6)
   end
-  if ( not(overload) and (currentHP < dyingHP) ) then
-	toggleOverload()
-  end
-  if ( not(overload) and (currentHP < dyingHP) ) then
-	toggleOverload()
+  if (not overload and currentHP < dyingHP) then
+    sii.toggleOverload()
   end
 
   if ( currentHP < dodgeHP ) then
-	SendNoEcho("wake hsima")
-	SendNoEcho("wake hsima")
-	SendNoEcho("boost")
-	SendNoEcho("perceive")
-	SendNoEcho("ptell Red Warrior Needs Food Badly!")
+	sii.wakeConfiguredTarget()
+	sendCommand("boost")
+	sendCommand("perceive")
+	sendCommand("ptell I need help!")
 	echo("\nOverload Enabled")
 
   end
 
   if ( overload and (currentHP > hurtHP1) ) then
-	toggleOverload()
+	sii.toggleOverload()
   end
 end
 
-function dogCheck(dogHP, maxDogHP, happiness, hunger)
+function sii.dogCheck(dogHP, maxDogHP, happiness, hunger)
  
- hurtDogHp = maxDogHP * .95
- feedDogAmt = 20
+ local hurtDogHp =  maxDogHP * .95
+ local feedDogAmt =  20
  if (hunger > feedDogAmt) then
-	SendNoEcho("unwrap")
-	SendNoEcho("dog feed")
+	sendCommand("unwrap")
+	sendCommand("dog feed")
  end
 end
 
-function checkSP(currentSP, maxSP)
-  okSP = maxSP * .9
-  dyingSP = maxSP * .2
+function sii.checkSP(currentSP, maxSP)
+  local okSP =  maxSP * .9
+  local dyingSP =  maxSP * .2
   if (debugFlag) then
 	echo("\nokSP"..okSP.. " dyingSP: "..dyingSP)
   end
-  if ( (currentSP > okSP) and (inCombat) and (assaulting) and (controlNum>50)) then
-	SendNoEcho("assault")
+  if currentSP > okSP and assaulting and controlNum > 50
+      and sii.automationIsEnabled() and ThreeKlient.mip.hasEnemy() then
+    sendCommand("assault")
   end
-  if ( isHurt("SP") and (currentSP > okSP) ) then
-	unsetHurt("SP")
+  if ( sii.isHurt("SP") and (currentSP > okSP) ) then
+	sii.unsetHurt("SP")
   end
   if ( (currentSP < dyingSP) ) then
-	setHurt("SP")
+	sii.setHurt("SP")
   end
 end
 
-function checkFort(currentFort, maxFort)
+function sii.checkFort(currentFort, maxFort)
 
   if (maxFort == 0) then
 	return -- remerging and nothing maters
   end
 
-  okFort = maxFort * .9
-  lowFort = maxFort * .8
-  dyingFort = 100
+  local okFort =  maxFort * .9
+  local lowFort =  maxFort * .8
+  local dyingFort =  100
  
   if ( (currentFort > okFort)) then
-	unsetHurt("Fort")
+	sii.unsetHurt("Fort")
   end
 
   if ( (currentFort < lowFort) ) then
-	setHurt("Fort")
+	sii.setHurt("Fort")
   end
 
   if ( (currentFort < dyingFort) ) then
-	SendNoEcho("unwrap")
-	SendNoEcho("boost")
-	SendNoEcho("envelop corpse")
-	SendNoEcho("collect dna from corpse")
-	SendNoEcho("icof")
+	sendCommand("unwrap")
+	sendCommand("boost")
+	sendCommand("envelop corpse")
+	sendCommand("collect dna from corpse")
+	sendCommand("icof")
   end
 
 end
 
-function checkOverload(currentOverload, decimalOverload, overloadString)
+function sii.checkOverload(currentOverload, decimalOverload, overloadString)
 
-  okOverload = 20
-  dyingOverload = 70
+  local okOverload =  20
+  local dyingOverload =  70
   if (debugFlag) then
  	 echo("\nokOverload",okOverload, 
 		" dyingOverload: ",dyingOverload)
   end
   if ( healbot and (currentOverload < okOverload)) then
-	unsetHurt("Overload")
+	sii.unsetHurt("Overload")
   end
 
   if ( healbot and (currentOverload > dyingOverload) ) then
-	setHurt("Overload")
+	sii.setHurt("Overload")
   end
 end
 
-function isHurt(newCondition)
+function sii.isHurt(newCondition)
 	if (conditions[newCondition] == nil) then
 		return false
 	else
@@ -442,7 +447,7 @@ function isHurt(newCondition)
 	end
 end
 
-function setHurt(newCondition)
+function sii.setHurt(newCondition)
 	if (conditions[newCondition] ~= nil) then
 		if(conditions[newCondition]) then
 			return
@@ -456,7 +461,7 @@ function setHurt(newCondition)
 	end
 end
 
-function unsetHurt(newCondition)
+function sii.unsetHurt(newCondition)
 	if (conditions[newCondition] == nil) then
 		conditions[newCondition] = false
 	elseif(conditions[newCondition]) then
@@ -469,14 +474,14 @@ function unsetHurt(newCondition)
 end
 
 
-function doPerceive(perceiveLevel)
+function sii.doPerceive(perceiveLevel)
 	if (lastPerceiveLevel ~= perceiveLevel) then
-		SendNoEcho("pt Perceives Left: "..perceiveLevel)
+		sendCommand("pt Perceives Left: "..perceiveLevel)
 		lastPerceiveLevel = perceiveLevel
 	end
 end
 
-function doBoosts(boostLevel)
+function sii.doBoosts(boostLevel)
 	if (lastBoostLevel ~= boostLevel) then
 		lastBoostLevel = boostLevel
 	end
@@ -485,7 +490,7 @@ function doBoosts(boostLevel)
 	end
 end
 
-function doShields(shieldString)
+function sii.doShields(shieldString)
  if (shieldString == "Off") then
 	shielding = false
  else
@@ -493,7 +498,7 @@ function doShields(shieldString)
  end
 end
 
-function doAmplify(amplifyLevel)
+function sii.doAmplify(amplifyLevel)
 	if (lastAmplifyLevel ~= amplifyLevel) then
 		lastAmplifyLevel = amplifyLevel
 	end
@@ -501,7 +506,7 @@ function doAmplify(amplifyLevel)
 		maxAmplifyLevel=lastAmplifyLevel
 	end
 end
-function doBloodRush(bloodRushLevel)
+function sii.doBloodRush(bloodRushLevel)
 	if (lastBloodRushLevel ~= bloodRushLevel) then
 		lastBloodRushLevel = bloodRushLevel
 	end
@@ -510,7 +515,7 @@ function doBloodRush(bloodRushLevel)
 	end
 end
 
-function doRoot(rootLevel)
+function sii.doRoot(rootLevel)
 	if (lastRootLevel ~= rootLevel) then
 		lastRootLevel = rootLevel
 	end
@@ -519,14 +524,14 @@ function doRoot(rootLevel)
 	end
 end
 
-function doMitigate(mitigateLevel)
+function sii.doMitigate(mitigateLevel)
 	if (lastMitigateLevel ~= mitigateLevel) then
-		SendNoEcho("pt Mitigates Left: "..mitigateLevel)
+		sendCommand("pt Mitigates Left: "..mitigateLevel)
 		lastMitigateLevel = mitigateLevel
 	end
 end
 
-function pickUp(stuff)
+function sii.pickUp(stuff)
 	if (stuff == nil or stuff == '') then
 		stuff=false
 	end
@@ -537,62 +542,59 @@ function pickUp(stuff)
 	end
 	if (flying) then
 		if (not(stuff)) then
-			SendNoEcho("gather all")
+			sendCommand("gather all")
 		else
-			SendNoEcho("gather " .. stuff)
+			sendCommand("gather " .. stuff)
 		end
 	else
  		if (not(stuff)) then
-			SendNoEcho("get all")
+			sendCommand("get all")
 		else
-			SendNoEcho("get " .. stuff)
+			sendCommand("get " .. stuff)
 		end
 	end
 end
 
-function pickUpGold()
+function sii.pickUpGold()
 	if (flying) then
-		SendNoEcho("gather gold")
+		sendCommand("gather gold")
 	else
-		SendNoEcho("get gold")
+		sendCommand("get gold")
 	end	
 end
 
-function massInfest( howMany )
+function sii.massInfest( howMany )
 
 	if ( howMany) then
 		echo("\nInfesting ".. howMany.." corpses!")
 		for i=1,howMany,1 do
-			SendNoEcho("infest corpse ".. i)
+			sendCommand("infest corpse ".. i)
 		end
 	else
-		SendNoEcho("infest")
+		sendCommand("infest")
 	end
 end
 
-function printEnv()
-  echo("\nHealbot: "..healbot)
-  echo("\nCorpsehog: "..corpseHog)
-  echo("\nInfesting: "..infesting)
-  echo("\neminating (emenating):".. eminating)
-  echo("\nWrangling: "..wrangling)
-  echo("\nWrangled: "..wrangled)
-  echo("\nFlying: "..flying)
-  echo("\nRegen: "..regen)
-  echo("\nOverload: ".. overload)
-  echo("\nPartyspam: ".. partyspam)
-  echo("\nktrig: ".. ktrig)
-  echo("\nboosting: ".. boosting)
-  echo("\nmalicious: ".. malicious)
-  echo("\nmaliced: "..maliced)
-  echo("\ndogging: "..dogging)
-  echo("\nhitting: "..hitting)
-  echo("\ntankname: "..tankname)
-  echo("\nassaulting: "..assaulting) 
-  echo("\ncontrol: "..lastControlLevel) 
+function sii.printEnv()
+  for _, setting in ipairs({
+    {"Automation", automationEnabled}, {"Healbot", healbot},
+    {"Corpsehog", corpseHog}, {"Infesting", infesting},
+    {"Eminating", eminating}, {"Wrangling", wrangling}, {"Wrangled", wrangled},
+    {"Flying", flying}, {"Regen", regen}, {"Overload", overload},
+    {"Partyspam", partyspam}, {"Ktrig", ktrig}, {"Boosting", boosting},
+    {"Malicious", malicious}, {"Maliced", maliced}, {"Dogging", dogging},
+    {"Hitting", hitting}, {"Tank", tankname}, {"Assaulting", assaulting},
+    {"Control", lastControlLevel},
+  }) do
+    echo("\n" .. setting[1] .. ": " .. tostring(setting[2]))
+  end
 end
 
-function startBubble(newTarget, newThreshold)
+function sii.startBubble(newTarget, newThreshold)
+  if not newTarget or not newThreshold or newThreshold <= 0 then
+    echo("\nUsage: /startBubble <target> <positive threshold>\n")
+    return
+  end
 	echo("\nbubble "..bubbleTarget.." "..bubbleThreshold)
 	echo("\nnewtarget ".. newTarget.. 
 		" newThreshold ".. newThreshold)
@@ -600,23 +602,23 @@ function startBubble(newTarget, newThreshold)
 	bubbleTarget = newTarget
 
 	if (bubbling) then
-		SendNoEcho("bubble off")
+		sendCommand("bubble off")
 	end
 	bubbleThreshold = newThreshold
 	bubbling = true
 	echo("\nbubble "..bubbleTarget.." "..bubbleThreshold)
-	SendNoEcho("bubble "..bubbleTarget.." "..bubbleThreshold)
+	sendCommand("bubble "..bubbleTarget.." "..bubbleThreshold)
 end
 
-function stopBubble()
+function sii.stopBubble()
 	if (bubbling) then
-		SendNoEcho("bubble off")
+		sendCommand("bubble off")
 	end
 	bubbleTarget = "none"
 	bubbleThreshold = 3000
 	bubbling = false
 end
-function bubble_trigger (name, line, wildcards, styles)
+function sii.bubble_trigger (name, line, wildcards, styles)
   for k, v in ipairs (styles) do
      print ("Style ".. k.. 
             " contents = ".. v.text..
@@ -626,22 +628,22 @@ function bubble_trigger (name, line, wildcards, styles)
 
 	else
 		if (k==2) then
-			stuff=string.match(v.text, '^%a*:(%a*)$')
+			local stuff = string.match(v.text, '^%a*:(%a*)$')
 			print(stuff)
 		end
 	end
   end -- for loop
 end
 
-function checkBubble()
+function sii.checkBubble()
 	if (bubbling) then
-		SendNoEcho("ptell bubbling "..bubbleTarget.."@"..bubbleThreshold)
+		sendCommand("ptell bubbling "..bubbleTarget.."@"..bubbleThreshold)
 	else
-		SendNoEcho("ptell Bubble not active")
+		sendCommand("ptell Bubble not active")
 	end
 end
 
-function setBubble(newTarget, newCommand, newThreshold)
+function sii.setBubble(newTarget, newCommand, newThreshold)
 	echo("\nbubble ".. 
 		bubbleTarget.." "..bubbleThreshold..
 		" newTarget ".. newTarget..
@@ -652,32 +654,94 @@ function setBubble(newTarget, newCommand, newThreshold)
 	bubbling = true
 	bubbleTarget = newTarget
  	bubbleThreshold = newThreshold
-	SendNoEcho("bubble off")
-	SendNoEcho("bubble "..bubbleTarget.." "..bubbleThreshold)
-	SendNoEcho("ptell Starting to bubble "..bubbleTarget.."@"..bubbleThreshold)
+	sendCommand("bubble off")
+	sendCommand("bubble "..bubbleTarget.." "..bubbleThreshold)
+	sendCommand("ptell Starting to bubble "..bubbleTarget.."@"..bubbleThreshold)
   else
 	if (bubbling) then
 		bubbleThreshold = newThreshold
-		SendNoEcho("bubble off")
-		SendNoEcho("bubble "..bubbleTarget.." "..bubbleThreshold)
-		SendNoEcho("ptell bubbling "..bubbleTarget.."@"..bubbleThreshold)
+		sendCommand("bubble off")
+		sendCommand("bubble "..bubbleTarget.." "..bubbleThreshold)
+		sendCommand("ptell bubbling "..bubbleTarget.."@"..bubbleThreshold)
 	else
-		SendNoEcho("ptell Bubble not active")
+		sendCommand("ptell Bubble not active")
 	end
   end
 end
 
-function setTankName(newTarget)
+function sii.setTankName(newTarget)
 	tankname = newTarget
 
 	echo("\nTank is now "..tankname..".")
 end
 
-function ThreeKlient.mip.vitalUpdateHook()
-  local vitals=ThreeKlient.mip.vitals
-  if vitals.enemyname and string.len(vitals.enemyname) == 1 then
-    inCombat = false
-  else
-    inCombat = true
-  end 
+function sii.automationIsEnabled()
+  return automationEnabled and ThreeKlient and ThreeKlient.mip ~= nil
 end
+
+function sii.setAutomation(enabled)
+  if enabled and not (ThreeKlient and ThreeKlient.mip) then
+    echo("\nInstall 3Klient before enabling Sii automation.\n")
+    return
+  end
+  automationEnabled = enabled == true
+  echo("\nSii automation " .. (automationEnabled and "enabled" or "disabled") .. ".\n")
+end
+
+function sii.onCorpse(killer)
+  if not sii.automationIsEnabled() or corpseHog <= 0 then return end
+  local character = getCharacterName()
+  if not character or character == "" then return end
+  character = character:lower()
+  killer = (killer or ""):lower()
+  if killer ~= character and killer ~= character .. "'s broodlings" then return end
+
+  sendCommand("wrap")
+  sendCommand("envelop corpse")
+  sendCommand("bake")
+  sendCommand("divvy gold")
+  sii.fullDodge, sii.failDodge = 0, 0
+end
+
+function sii.onBubbleNotice(leak)
+  if not sii.automationIsEnabled() or not bubbling then return end
+  if leak then sii.wakeConfiguredTarget() end
+  sendCommand("bubble " .. bubbleTarget .. " " .. bubbleThreshold)
+end
+
+local function onRound()
+  if not sii.automationIsEnabled() then return end
+  local vitals = ThreeKlient.mip.vitals
+  if vitals.gp2cur and vitals.gp2max and vitals.gp2max > 0 then
+    sii.checkControlLevel(vitals.gp2cur, vitals.gp2max)
+  end
+  if healbot and vitals.hpcur and vitals.hpmax then
+    sii.checkHP(vitals.hpcur, vitals.hpmax)
+  end
+  if vitals.spcur and vitals.spmax and vitals.spmax > 0 then
+    sii.checkSP(vitals.spcur, vitals.spmax)
+  end
+  if vitals.gp1cur and vitals.gp1max and vitals.gp1max > 0 then
+    sii.checkFort(vitals.gp1cur, vitals.gp1max)
+  end
+end
+
+local function resetAutomation()
+  automationEnabled = false
+  healbot = false
+  combatStartHandled = false
+  bubbling = false
+end
+
+registerNamedEventHandler("siibot3k", "Vitals ticker", "ThreeKlientRound", onRound)
+registerNamedEventHandler("siibot3k", "Disconnect", "sysDisconnectionEvent", resetAutomation)
+registerNamedEventHandler("siibot3k", "Combat transition", "ThreeKlientCombatChanged", function()
+  combatStartHandled = false
+end)
+registerNamedEventHandler("siibot3k", "Core uninstalled", "ThreeKlientUninstalled", resetAutomation)
+registerNamedEventHandler("siibot3k", "Uninstall", "sysUninstall", function(_, packageName)
+  if packageName:lower() == "siibot3k" then
+    resetAutomation()
+    deleteAllNamedEventHandlers("siibot3k")
+  end
+end)

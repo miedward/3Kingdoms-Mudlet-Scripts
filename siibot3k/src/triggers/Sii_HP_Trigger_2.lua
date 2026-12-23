@@ -1,9 +1,10 @@
+if not Siibot3k or not Siibot3k.automationIsEnabled() then return end
 if walker_active then
   deleteLine()
 end
-echoBroodLevel(tonumber(matches[3]))
-doRoot(tonumber(matches[4]))
+Siibot3k.echoBroodLevel(tonumber(matches[3]))
+Siibot3k.doRoot(tonumber(matches[4]))
 if (matches[5] and matches[6]) then
-  checkControlLevel(tonumber(matches[5]), tonumber(matches[6]))
+  Siibot3k.checkControlLevel(tonumber(matches[5]), tonumber(matches[6]))
 end
-hpbar_line2 = matches[1]
+Siibot3k.hpbar_line2 = matches[1]
