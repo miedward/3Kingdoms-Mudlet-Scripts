@@ -22,9 +22,10 @@ local function onUninstall(_, packageName)
 
   local ok, err = true, nil
   if ThreeKlient.ui.tearDown then ok, err = pcall(ThreeKlient.ui.tearDown) end
+  if ThreeKlient.mip and ThreeKlient.mip.resetCapture then ThreeKlient.mip.resetCapture() end
+  raiseEvent("ThreeKlientUninstalled")
   deleteAllNamedEventHandlers(user)
   deleteAllNamedTimers(user)
-  raiseEvent("ThreeKlientUninstalled")
   if not ok then error(err) end
 end
 

@@ -8,7 +8,6 @@ end
  Siibot3k.doAmplify(tonumber(matches[4]))
  Siibot3k.doBloodRush(tonumber(matches[5]))
  Siibot3k.doPerceive(tonumber(matches[6]))
- Siibot3k.checkCombatStart(matches[8])
  Siibot3k.doMitigate(tonumber(matches[7]))
 
  if (matches[8]) then

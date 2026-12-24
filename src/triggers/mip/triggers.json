@@ -13,7 +13,7 @@
               "highlightBG": "#ffff00",
               "patterns": [
                      {
-                            "pattern": "#K%[0-9]{8}[A-Z]{3}",
+                            "pattern": "^",
                             "type": "regex"
                      }
               ],

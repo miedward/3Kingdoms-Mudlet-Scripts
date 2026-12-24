@@ -8,6 +8,12 @@
        {
               "isActive": "yes",
               "isFolder": "no",
+              "name": "capture",
+              "script": ""
+       },
+       {
+              "isActive": "yes",
+              "isFolder": "no",
               "name": "startup",
               "script": ""
        }

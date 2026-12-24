@@ -5,7 +5,7 @@ local mip = ThreeKlient.mip
 mip.vitals = mip.vitals or {}
 mip.combat = mip.combat or {}
 local combat = mip.combat
-inCombat = combat.target ~= nil
+
 mip.codes = {
   CL_SEND_SOUND = "AAA",
   CL_SEND_IMAGE = "AAB",
@@ -36,12 +36,12 @@ mip.codes = {
 local vitalFields = {
   A = "hpcur", B = "hpmax", C = "spcur", D = "spmax",
   E = "gp1cur", F = "gp1max", G = "gp2cur", H = "gp2max",
-  I = "gline1", J = "gline2", K = "enemyname", L = "enemyhp", M = "attimg",
+  I = "gline1", J = "gline2", K = "enemyname", L = "enemyhp", M = "attimg", N = "roundcount",
 }
 
 local numericFields = {
   A = true, B = true, C = true, D = true,
-  E = true, F = true, G = true, H = true, L = true,
+  E = true, F = true, G = true, H = true, L = true, N = true,
 }
 
 local function splitFields(payload, count)
@@ -90,6 +90,7 @@ local function decodeVitals(payload)
       if numericFields[key] then
         value = tonumber(value)
         if not value or value ~= value or math.abs(value) == math.huge then return end
+        if key == "N" and (value < 0 or value % 1 ~= 0) then return end
       end
       delta[name] = value
     end
@@ -107,8 +108,12 @@ end
 local function setCombatTarget(target, key)
   combat.target = target
   combat.key = key
-  if key then combat.lastKey = key end
-  inCombat = target ~= nil
+  if key then
+    combat.lastKey = key
+  else
+    if combat.round then combat.awaitingRoundReset = true end
+    combat.round = nil
+  end
 end
 
 local function notifyCombatChange(previous)
@@ -144,19 +149,49 @@ end
 
 local function updateVitals(delta)
   local previous = combat.target
-  applyEnemyDelta(delta)
+  local previousRound = mip.vitals.roundcount
+  local round = delta.roundcount
+  if round == 0 then
+    if combat.key then combat.defeatedKey = combat.key end
+    if delta.enemyname ~= nil then
+      local key = enemyKey(delta.enemyname)
+      combat.pendingTarget = key and key ~= combat.defeatedKey and delta.enemyname or nil
+      if not key then combat.defeatedKey = nil end
+    end
+    setCombatTarget(nil, nil)
+    combat.awaitingRoundReset = nil
+    delta.enemyname, delta.enemyhp, delta.attimg = "", nil, nil
+    mip.vitals.enemyhp, mip.vitals.attimg = nil, nil
+  else
+    if round and delta.enemyname == nil and not combat.target then
+      delta.enemyname = combat.pendingTarget
+    end
+    if round or delta.enemyname ~= nil then combat.pendingTarget = nil end
+    -- A first round with an explicit target can confirm another enemy of the same name.
+    if round == 1 and previousRound == 0 and enemyKey(delta.enemyname) == combat.defeatedKey then
+      combat.defeatedKey = nil
+    end
+    applyEnemyDelta(delta)
+  end
   if not next(delta) then return end
   for name, value in pairs(delta) do
     mip.vitals[name] = value
   end
-  notifyCombatChange(previous)
-  if type(mip.vitalUpdateHook) == "function" then
-    local ok, err = pcall(mip.vitalUpdateHook)
-    if not ok then
-      cecho("<red>3Klient vitalUpdateHook: " .. tostring(err) .. "<reset>\n")
-    end
+  local roundTarget, encounterId
+  if round and round > 0 and combat.target and not combat.awaitingRoundReset
+      and (not combat.round or round > combat.round) then
+    if not combat.round then combat.encounterId = (combat.encounterId or 0) + 1 end
+    combat.round = round
+    roundTarget, encounterId = combat.target, combat.encounterId
   end
+  notifyCombatChange(previous)
   raiseEvent("ThreeKlientCharVitals")
+  if round == nil then return end
+
+  if round ~= previousRound then raiseEvent("ThreeKlientMIPRound", round) end
+  if roundTarget and mip.isCurrentCombatRound(round, roundTarget, encounterId) then
+    raiseEvent("ThreeKlientCombatRound", round, roundTarget, encounterId)
+  end
 end
 
 local function mapperPrompt()
@@ -177,6 +212,7 @@ local function updateExits(payload)
     exits[#exits + 1] = exit
   end
   mip.exits = exits
+  raiseEvent("ThreeKlientMIPRoomExits")
   local prompt = mapperPrompt()
   if prompt then
     prompt.exits = table.concat(exits, ",")
@@ -186,7 +222,7 @@ end
 
 local statusFields = {AAC = "reboot", AAF = "uptime", BAE = "mudlag"}
 
-local function prepareFrame(code, payload)
+function mip.prepareFrame(code, payload)
   if code == "FFF" then
     local delta = decodeVitals(payload)
     if delta then return updateVitals, delta end
@@ -217,60 +253,17 @@ local function prepareFrame(code, payload)
 end
 
 function mip.processMIP(code, payload)
-  local apply, data = prepareFrame(code, payload)
+  local apply, data = mip.prepareFrame(code, payload)
   if not apply then return false end
   apply(data)
   return true
-end
-
-function mip.readMIP()
-  if not mip.sessionCode then return end
-
-  local line = getCurrentLine()
-  local frames = {}
-  local searchFrom = 1
-  while true do
-    local first, headerEnd, session, count, code =
-      line:find("#K%%(%d%d%d%d%d)(%d%d%d)([A-Z][A-Z][A-Z])", searchFrom)
-    if not first then break end
-
-    local length = tonumber(count)
-    local last = headerEnd + length - 3
-    searchFrom = headerEnd + 1
-    if session == mip.sessionCode and length >= 3 and last <= #line then
-      local apply, data = prepareFrame(code, line:sub(headerEnd + 1, last))
-      if apply then
-        frames[#frames + 1] = {first = first, last = last, apply = apply, data = data}
-      end
-      searchFrom = last + 1
-    end
-  end
-
-  if #frames == 0 then return end
-
-  local covered = 0
-  for _, frame in ipairs(frames) do
-    covered = covered + frame.last - frame.first + 1
-  end
-  if covered == #line then
-    deleteLine()
-  else
-    for _, frame in ipairs(frames) do
-      if selectString(line:sub(frame.first, frame.last), 1) >= 0 then
-        replace("")
-      end
-    end
-    deselect()
-  end
-  for _, frame in ipairs(frames) do
-    frame.apply(frame.data)
-  end
 end
 
 function mip.clearCombat()
   local previous = combat.target
   if combat.key then combat.defeatedKey = combat.key end
   setCombatTarget(nil, nil)
+  combat.pendingTarget = nil
   mip.vitals.enemyname = ""
   mip.vitals.enemyhp, mip.vitals.attimg = nil, nil
   notifyCombatChange(previous)
@@ -287,9 +280,11 @@ function mip.markEnemyDefeated(name)
 end
 
 function mip.resetSession()
+  if mip.resetCapture then mip.resetCapture() end
   local previous = combat.target
   setCombatTarget(nil, nil)
-  combat.lastKey, combat.defeatedKey = nil, nil
+  combat.lastKey, combat.defeatedKey, combat.pendingTarget = nil, nil, nil
+  combat.awaitingRoundReset = nil
   mip.sessionCode = nil
   for name in pairs(mip.vitals) do
     mip.vitals[name] = nil
@@ -301,4 +296,9 @@ end
 
 function mip.hasEnemy()
   return combat.target ~= nil
+end
+
+function mip.isCurrentCombatRound(round, target, encounterId)
+  return round ~= nil and target ~= nil
+    and combat.round == round and combat.target == target and combat.encounterId == encounterId
 end

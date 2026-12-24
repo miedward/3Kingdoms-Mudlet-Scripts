@@ -137,8 +137,18 @@ local function parseCount(value)
   end
 end
 
-local function hasCombatTarget(target)
-  return target and target ~= "Enemy" and string.len(target) > 1
+local function targetKey(target)
+  if not target then return end
+  local name = target:lower():match("^%s*(.-)%s*$")
+  return (name:gsub("^the%s+", ""):gsub("^an?%s+", ""))
+end
+
+local function cancelFinish()
+  if damage.finishTimer then
+    killTimer(damage.finishTimer)
+    damage.finishTimer = nil
+  end
+  damage.closingKey = nil
 end
 
 local function calculateStats(samples)
@@ -219,6 +229,7 @@ function damage.beginCombat(target)
 end
 
 function damage.finishCombat()
+  cancelFinish()
   if not damage.current.active then
     return
   end
@@ -262,6 +273,18 @@ function damage.finishCombat()
   damage.current = newCombat()
 end
 
+function damage.queueFinish(target)
+  local key = targetKey(target)
+  if not key or not damage.current.active or key ~= targetKey(damage.current.target)
+      or damage.closingKey then return end
+
+  damage.closingKey = key
+  damage.finishTimer = tempTimer(1, function()
+    damage.finishTimer = nil
+    damage.finishCombat()
+  end)
+end
+
 function damage.recordHit(target, hits, dealt)
   hits = parseCount(hits)
   dealt = parseCount(dealt)
@@ -270,6 +293,9 @@ function damage.recordHit(target, hits, dealt)
     return
   end
 
+  if damage.closingKey and targetKey(target) ~= damage.closingKey then
+    damage.finishCombat()
+  end
   if not damage.current.active then
     damage.beginCombat(target)
   end
@@ -277,7 +303,7 @@ function damage.recordHit(target, hits, dealt)
   damage.current = normalizeCombat(damage.current)
   damage.session = normalizeSession(damage.session)
 
-  damage.current.target = target or damage.current.target
+  damage.current.target = damage.current.target or target
   damage.current.totalDamage = damage.current.totalDamage + dealt
   damage.current.attacks = damage.current.attacks + 1
   damage.current.hits = damage.current.hits + hits
@@ -302,18 +328,16 @@ function damage.recordHit(target, hits, dealt)
   sessionMob.samples[#sessionMob.samples + 1] = dealt
 end
 
-function damage.onVitalsUpdate()
-  local vitals = ThreeKlient.mip and ThreeKlient.mip.vitals or {}
-  local target = vitals.enemyname
-  local hasTarget = hasCombatTarget(target)
-
-  if hasTarget then
-    if not damage.current.active then
-      damage.beginCombat(target)
-    else
-      damage.current.target = target
-    end
+local function onCombatChanged(_, target, previous)
+  if target == "" then
+    damage.queueFinish(previous)
+    return
   end
+
+  if damage.closingKey or (damage.current.active and targetKey(target) ~= targetKey(damage.current.target)) then
+    damage.finishCombat()
+  end
+  damage.beginCombat(target)
 end
 
 local function printMobSummary(title, container)
@@ -377,9 +401,12 @@ function damage.showSummary()
 end
 
 function damage.reset()
+  cancelFinish()
   damage.session = newSession()
   damage.current = newCombat()
   cecho("<gold>Damage statistics reset.<reset>\n")
 end
 
-registerNamedEventHandler(ThreeKlient.config.user, "ThreeKlientDamageVitals", "ThreeKlientCharVitals", damage.onVitalsUpdate)
+registerNamedEventHandler(ThreeKlient.config.user, "ThreeKlientDamageCombat", "ThreeKlientCombatChanged", onCombatChanged)
+registerNamedEventHandler(ThreeKlient.config.user, "ThreeKlientDamageSession", "ThreeKlientSessionReset", damage.finishCombat)
+registerNamedEventHandler(ThreeKlient.config.user, "ThreeKlientDamageUninstall", "ThreeKlientUninstalled", damage.finishCombat)

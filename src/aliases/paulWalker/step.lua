@@ -1,1 +1,1 @@
-raiseEvent("walkerStep")
+stepperBot.step()

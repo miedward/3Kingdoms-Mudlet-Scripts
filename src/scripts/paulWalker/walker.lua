@@ -2,7 +2,6 @@
 -- aset look_monster bkred
 -- aset room_short bkmagenta
 -- aset look_player bkgreen
--- prompt >$nl$
 --  Corpse Trigger that looks something like:
 --     if ( corpseHog > 0 and ((matches[2] == 'Hsima') or (matches[2] == "Hsima's broodlings"))) then
 -- 		raiseEvent("walkerKillingBlow")
@@ -322,30 +321,115 @@ walker_position = walker_position or 1
 walker_auto = walker_auto or false
 walker_active = walker_active or false
 
+stepperBot.promptPattern = stepperBot.promptPattern or [[^>\s*$]]
+local failedTargets = {}
+local pendingAttack
+local attackMob
+local advanceFromRoom
+
+local function cancelRoomPrompt()
+  for _, name in ipairs({"roomPrompt", "roomPromptFallback"}) do
+    local id = stepperBot.handlerID[name]
+    if id then
+      killTrigger(id)
+      stepperBot.handlerID[name] = nil
+    end
+  end
+  stepperBot.roomScan = nil
+end
+
+function stepperBot.requestRoom(command)
+  cancelRoomPrompt()
+  stepperBot.awaitingRoom = true
+  walker_roomPlayers = 0
+  walker_mobs = {}
+  send(command, false)
+end
+
+function stepperBot.beginRoomScan()
+  if not walker_active or walker_killing or not stepperBot.awaitingRoom or stepperBot.roomScan then return end
+  local scan = {}
+  stepperBot.roomScan = scan
+
+  local function complete()
+    if stepperBot.roomScan ~= scan then return end
+    cancelRoomPrompt()
+    stepperBot.awaitingRoom = false
+    if walker_active and not walker_killing then advanceFromRoom() end
+  end
+
+  stepperBot.handlerID.roomPrompt = tempPromptTrigger(complete)
+  stepperBot.handlerID.roomPromptFallback = tempRegexTrigger(stepperBot.promptPattern, complete)
+end
+
+local function resumeAfterKill()
+  if deadmanStatus then
+    raiseEvent("walkerKillingBlow")
+  else
+    cecho("\n<yellow>Deadman triggered I'm not going to move!")
+    cecho("\n<yellow>Check tellhist then enter /stop and /hunt to continue.")
+  end
+end
+
+local function matchesAttack(name)
+  if not pendingAttack then return false end
+  local key = name:lower():match("^%s*(.-)%s*$"):gsub("^the%s+", ""):gsub("^an?%s+", "")
+  local mob = pendingAttack.mob:gsub("^the%s+", ""):gsub("^an?%s+", "")
+  return key == mob or key == pendingAttack.target
+end
+
+function stepperBot.onKillingBlow(name, confirmed)
+  if not walker_active or not walker_killing or not pendingAttack or stepperBot.handlerID.afterKill then return end
+  if pendingAttack.finished or (not confirmed and not matchesAttack(name)) then return end
+  pendingAttack.finished = true
+  if not deadmanStatus then
+    resumeAfterKill()
+    return
+  end
+
+  local attack = pendingAttack
+  stepperBot.handlerID.afterKill = tempTimer(3, function()
+    stepperBot.handlerID.afterKill = nil
+    if walker_active and walker_killing and pendingAttack == attack then
+      resumeAfterKill()
+    end
+  end)
+end
+
+local function onCombatChanged(_, target, previous)
+  -- Session resets also clear the target. Only a live MIP transition can resume the hunt.
+  if target == "" and ThreeKlient.mip.sessionCode then
+    stepperBot.onKillingBlow(previous, false)
+  end
+end
+
 function walkerEcho(s)
   cecho(C_WALKPRE .. s .. "\n")
 end
 
-function paul_walker()
-  -- cecho(C_WALKPRE .. "Paul is walking.\n")
-  if (walker_active and #walker_mobs > 0 and walker_roomPlayers == 0) then
-    cecho(C_WALKPRE .. "Stopping to fight mobs(" .. #walker_mobs..").\n")
-    raiseEvent("walkerKill", walker_mobs[1])
-  elseif (walker_active and walker_roomPlayers > 0) then
---    cecho (C_WALKPRE .. "I should move, because there is a person here.  Gross.\n")
-    walker_step()
-  elseif walker_active then
---  cecho ("\n<yellow>Nothing here, I should move!")
-    walker_step()
-  else
---  cecho ("\n<yellow>I shouldn't do anything!")
+advanceFromRoom = function()
+  if walker_roomPlayers == 0 then
+    for _, mob in ipairs(walker_mobs) do
+      if not failedTargets[mob] then
+        attackMob(mob)
+        return
+      end
+    end
   end
+  stepperBot.step()
 end
 
-function walker_step()
+function stepperBot.step()
+  if walker_killing then return end
+  failedTargets = {}
   if stepperBot and stepperBot.paths[walker_current_path] and walker_position <= #stepperBot.paths[walker_current_path] then
-    send(stepperBot.paths[walker_current_path][walker_position], false)
+    local command = stepperBot.paths[walker_current_path][walker_position]
     walker_position = walker_position + 1
+    if walker_active then
+      stepperBot.requestRoom(command)
+    else
+      send(command, false)
+    end
   else
     cecho(C_WALKPRE .. "* * * PATH COMPLETE * * *\n")
     walker_active = false
@@ -359,8 +443,10 @@ end -- walker_step
 function walker_kb()
   if walker_active then
     walker_killing = false
-    cecho(C_WALKPRE .. "Mob dead, next!")
-    send("glance", false)
+    pendingAttack = nil
+    failedTargets = {}
+    cecho(C_WALKPRE .. "Mob dead, next!\n")
+    stepperBot.requestRoom("glance")
   end
 end
 
@@ -373,9 +459,11 @@ local function t_has(tab, value)
   return false
 end
 
-function walker_kill(event, mob)
+attackMob = function(mob)
+  if not walker_active or walker_killing then return end
   walker_killing = true
-  walker_mobs = {
+  local target = mob
+  local aliases = {
     zombie = "zombie",
     vampire = "vampire$",
     branch = "branch$",
@@ -426,19 +514,36 @@ function walker_kill(event, mob)
 	knight = 'knight'
   }
 
-  cecho(C_WALKPRE .. "Trying to attack:"..mob.."!")
-
-    if walker_mobs ~= {} then
-      for k,v in pairs(walker_mobs) do
-        if string.match(mob, v) then
-          mob = k
-        end
-      end
+  for alias, pattern in pairs(aliases) do
+    if target:match(pattern) then
+      target = alias
     end
-    send("kill "..mob,true)
+  end
+  pendingAttack = {mob = mob, target = target}
+  cecho(C_WALKPRE .. "Trying to attack: " .. mob .. "!\n")
+  send("kill " .. target)
+end
+
+function stepperBot.onMissingTarget(name)
+  if not walker_active or not walker_killing or not pendingAttack
+      or name:lower() ~= pendingAttack.target then return end
+
+  failedTargets[pendingAttack.mob] = true
+  pendingAttack = nil
+  walker_killing = false
+  cecho(C_WALKPRE .. "Target unavailable. Checking the room again.\n")
+  stepperBot.requestRoom("glance")
 end
 
 function stepperBot.onExit()
+  cancelRoomPrompt()
+  stepperBot.awaitingRoom = false
+  pendingAttack = nil
+  failedTargets = {}
+  if stepperBot.handlerID.afterKill then
+    killTimer(stepperBot.handlerID.afterKill)
+    stepperBot.handlerID.afterKill = nil
+  end
   walker_active = false
   walker_killing = false
   stepperBot.fighting = false
@@ -450,7 +555,7 @@ local user = ThreeKlient.config.user
 
 registerNamedEventHandler(user, "stepperBot.onExit", "sysExitEvent", stepperBot.onExit)
 registerNamedEventHandler(user, "stepperBot.onDisconnect", "sysDisconnectionEvent", stepperBot.onExit)
+registerNamedEventHandler(user, "stepperBot.onUninstall", "ThreeKlientUninstalled", stepperBot.onExit)
 registerNamedEventHandler(user, "stepperBot.walkerKillingBlow", "walkerKillingBlow", walker_kb)
-registerNamedEventHandler(user, "stepperBot.walkerKill", "walkerKill", walker_kill)
-registerNamedEventHandler(user, "stepperBot.walkerPaul", "walkerPaul", paul_walker)
-registerNamedEventHandler(user, "stepperBot.walkerStep", "walkerStep", walker_step)
+registerNamedEventHandler(user, "stepperBot.combatChanged", "ThreeKlientCombatChanged", onCombatChanged)
+registerNamedEventHandler(user, "stepperBot.roomExits", "ThreeKlientMIPRoomExits", stepperBot.beginRoomScan)

@@ -1,7 +1,10 @@
 Siibot3k = Siibot3k or {}
 local sii = Siibot3k
 sii.config = sii.config or {}
-local automationEnabled = false
+local automationEnabled = true
+local coreUninstalled = false
+local lastVitals = {}
+local hpEmergency, fortEmergency = false, false
 
 local lastEnemyHealth = 100
 local lastMitigateLevel = 5
@@ -29,8 +32,6 @@ local totalDamageDone = 0
 local totalRounds = 0
 
 local lastControlLevel = 0
-local controlNum = 18
-local debugFlag = false
 local broodlings = 0
 local maxBroodlings = "22"
 local corpseHog = 1
@@ -110,8 +111,6 @@ end
 function sii.checkControlLevel(currentLevel,maxLevel)
 	if (currentLevel and maxLevel and maxLevel > 0) then
 	 lastControlLevel=currentLevel
-   controlNum = (currentLevel/maxLevel) * (100) 
-   controlNum = math.floor(controlNum + 0.5)
 	end
 end
 
@@ -129,9 +128,6 @@ function sii.toggleCorpsehog()
 end
 
 function sii.echoBroodLevel(currentLevel)
-if (debugFlag) then
- echo("\n"..currentLevel..".."..broodlings)
-end
 if (currentLevel ~= broodlings) then
  broodlings = currentLevel
 end
@@ -236,6 +232,8 @@ end
 function sii.toggleHealbot()
  if (healbot) then
   healbot=false
+  lastVitals.hp = nil
+  hpEmergency = false
   echo("\nHealbot Disabled")
  else
   healbot=true
@@ -352,8 +350,10 @@ function sii.checkHP(currentHP, maxHP)
     sii.toggleOverload()
   end
 
-  if ( currentHP < dodgeHP ) then
-	sii.wakeConfiguredTarget()
+  local wasEmergency = hpEmergency
+  hpEmergency = currentHP < dodgeHP
+  if hpEmergency and not wasEmergency then
+    sii.wakeConfiguredTarget()
 	sendCommand("boost")
 	sendCommand("perceive")
 	sendCommand("ptell I need help!")
@@ -379,13 +379,6 @@ end
 function sii.checkSP(currentSP, maxSP)
   local okSP =  maxSP * .9
   local dyingSP =  maxSP * .2
-  if (debugFlag) then
-	echo("\nokSP"..okSP.. " dyingSP: "..dyingSP)
-  end
-  if currentSP > okSP and assaulting and controlNum > 50
-      and sii.automationIsEnabled() and ThreeKlient.mip.hasEnemy() then
-    sendCommand("assault")
-  end
   if ( sii.isHurt("SP") and (currentSP > okSP) ) then
 	sii.unsetHurt("SP")
   end
@@ -395,41 +388,31 @@ function sii.checkSP(currentSP, maxSP)
 end
 
 function sii.checkFort(currentFort, maxFort)
+  if not currentFort or (maxFort and maxFort <= 0) then return end
 
-  if (maxFort == 0) then
-	return -- remerging and nothing maters
+  if maxFort then
+    if currentFort > maxFort * 0.9 then
+      sii.unsetHurt("Fort")
+    elseif currentFort < maxFort * 0.8 then
+      sii.setHurt("Fort")
+    end
   end
 
-  local okFort =  maxFort * .9
-  local lowFort =  maxFort * .8
-  local dyingFort =  100
- 
-  if ( (currentFort > okFort)) then
-	sii.unsetHurt("Fort")
+  local wasEmergency = fortEmergency
+  fortEmergency = currentFort < 100
+  if fortEmergency and not wasEmergency then
+    sendCommand("unwrap")
+    sendCommand("boost")
+    sendCommand("envelop corpse")
+    sendCommand("collect dna from corpse")
+    sendCommand("icof")
   end
-
-  if ( (currentFort < lowFort) ) then
-	sii.setHurt("Fort")
-  end
-
-  if ( (currentFort < dyingFort) ) then
-	sendCommand("unwrap")
-	sendCommand("boost")
-	sendCommand("envelop corpse")
-	sendCommand("collect dna from corpse")
-	sendCommand("icof")
-  end
-
 end
 
 function sii.checkOverload(currentOverload, decimalOverload, overloadString)
 
   local okOverload =  20
   local dyingOverload =  70
-  if (debugFlag) then
- 	 echo("\nokOverload",okOverload, 
-		" dyingOverload: ",dyingOverload)
-  end
   if ( healbot and (currentOverload < okOverload)) then
 	sii.unsetHurt("Overload")
   end
@@ -577,7 +560,7 @@ end
 
 function sii.printEnv()
   for _, setting in ipairs({
-    {"Automation", automationEnabled}, {"Healbot", healbot},
+    {"Automation", sii.automationIsEnabled()}, {"Healbot", healbot},
     {"Corpsehog", corpseHog}, {"Infesting", infesting},
     {"Eminating", eminating}, {"Wrangling", wrangling}, {"Wrangled", wrangled},
     {"Flying", flying}, {"Regen", regen}, {"Overload", overload},
@@ -676,15 +659,17 @@ function sii.setTankName(newTarget)
 end
 
 function sii.automationIsEnabled()
-  return automationEnabled and ThreeKlient and ThreeKlient.mip ~= nil
+  return automationEnabled and not coreUninstalled and ThreeKlient ~= nil and ThreeKlient.mip ~= nil
 end
 
 function sii.setAutomation(enabled)
-  if enabled and not (ThreeKlient and ThreeKlient.mip) then
+  if enabled and (coreUninstalled or not (ThreeKlient and ThreeKlient.mip)) then
     echo("\nInstall 3Klient before enabling Sii automation.\n")
     return
   end
   automationEnabled = enabled == true
+  lastVitals = {}
+  hpEmergency, fortEmergency = false, false
   echo("\nSii automation " .. (automationEnabled and "enabled" or "disabled") .. ".\n")
 end
 
@@ -709,39 +694,69 @@ function sii.onBubbleNotice(leak)
   sendCommand("bubble " .. bubbleTarget .. " " .. bubbleThreshold)
 end
 
-local function onRound()
-  if not sii.automationIsEnabled() then return end
+local function checkChangedVital(name, callback, allowMissingMaximum)
   local vitals = ThreeKlient.mip.vitals
-  if vitals.gp2cur and vitals.gp2max and vitals.gp2max > 0 then
-    sii.checkControlLevel(vitals.gp2cur, vitals.gp2max)
+  local current, maximum = vitals[name .. "cur"], vitals[name .. "max"]
+  if not current or (not maximum and not allowMissingMaximum) or (maximum and maximum <= 0) then
+    lastVitals[name] = nil
+    return
   end
-  if healbot and vitals.hpcur and vitals.hpmax then
-    sii.checkHP(vitals.hpcur, vitals.hpmax)
-  end
-  if vitals.spcur and vitals.spmax and vitals.spmax > 0 then
-    sii.checkSP(vitals.spcur, vitals.spmax)
-  end
-  if vitals.gp1cur and vitals.gp1max and vitals.gp1max > 0 then
-    sii.checkFort(vitals.gp1cur, vitals.gp1max)
+
+  local previous = lastVitals[name]
+  if previous and previous.current == current and previous.maximum == maximum then return end
+  lastVitals[name] = {current = current, maximum = maximum}
+  callback(current, maximum)
+end
+
+local function onVitals()
+  if not sii.automationIsEnabled() then return end
+  checkChangedVital("gp2", sii.checkControlLevel)
+  if healbot then checkChangedVital("hp", sii.checkHP) end
+  checkChangedVital("sp", sii.checkSP)
+  checkChangedVital("gp1", sii.checkFort, true)
+end
+
+local function onRound(_, round, target, encounter)
+  if not sii.automationIsEnabled() then return end
+  local mip = ThreeKlient.mip
+  if not mip.isCurrentCombatRound(round, target, encounter) then return end
+  sii.checkCombatStart()
+
+  local vitals = mip.vitals
+  if assaulting and vitals.spcur and vitals.spmax and vitals.spmax > 0
+      and vitals.spcur > vitals.spmax * .9 and vitals.gp2cur
+      and vitals.gp2max and vitals.gp2max > 0
+      and math.floor(100 * vitals.gp2cur / vitals.gp2max + 0.5) > 50
+      and sii.automationIsEnabled() and mip.isCurrentCombatRound(round, target, encounter) then
+    sendCommand("assault")
   end
 end
 
-local function resetAutomation()
-  automationEnabled = false
+local function resetSessionState()
   healbot = false
   combatStartHandled = false
   bubbling = false
+  lastVitals = {}
+  hpEmergency, fortEmergency = false, false
 end
 
-registerNamedEventHandler("siibot3k", "Vitals ticker", "ThreeKlientRound", onRound)
-registerNamedEventHandler("siibot3k", "Disconnect", "sysDisconnectionEvent", resetAutomation)
+registerNamedEventHandler("siibot3k", "Vitals changes", "ThreeKlientCharVitals", onVitals)
+registerNamedEventHandler("siibot3k", "Combat round", "ThreeKlientCombatRound", onRound)
+registerNamedEventHandler("siibot3k", "Disconnect", "sysDisconnectionEvent", resetSessionState)
 registerNamedEventHandler("siibot3k", "Combat transition", "ThreeKlientCombatChanged", function()
   combatStartHandled = false
 end)
-registerNamedEventHandler("siibot3k", "Core uninstalled", "ThreeKlientUninstalled", resetAutomation)
+registerNamedEventHandler("siibot3k", "Core installed", "ThreeKlientInstalled", function()
+  coreUninstalled = false
+end)
+registerNamedEventHandler("siibot3k", "Core uninstalled", "ThreeKlientUninstalled", function()
+  coreUninstalled = true
+  resetSessionState()
+end)
 registerNamedEventHandler("siibot3k", "Uninstall", "sysUninstall", function(_, packageName)
   if packageName:lower() == "siibot3k" then
-    resetAutomation()
+    automationEnabled = false
+    resetSessionState()
     deleteAllNamedEventHandlers("siibot3k")
   end
 end)

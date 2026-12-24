@@ -12,30 +12,34 @@ Use Mudlet 4.20 or later as the target for repository installation. A live 3King
 
 ## MIP coverage
 
-The handshake uses the 3Kingdoms `3klient` command and requests line feeds. The receiver checks the current session code and counts the three-letter opcode as part of the frame length. It removes handled frames from the console, including frames next to ordinary text. Frames for other sessions and malformed or unsupported frames stay visible.
+The handshake uses the 3Kingdoms `3klient` command and requests line feeds. The receiver checks the current session code and counts the three-letter opcode as part of the frame length. It can reassemble a marker, header, or payload split across multiple Mudlet lines. It removes handled frames next to ordinary text and removes earlier fragments when their console lines still match. It also hides recognized `HAA` and `HAB` room metadata, including frames whose displayed payload is shorter after Mudlet strips ANSI formatting. It leaves foreign, malformed, and other unsupported frames visible. Incomplete fragments expire after one second.
 
 | Frames | Behavior |
 | --- | --- |
-| `FFF` | Merges HP, SP, both guild-point pools, both guild lines, and enemy name and health. Accepts Portal's compact form (for example `A322~B472`) and the alternating field/value form used by this project's earlier parser (`A~322~B~472`). The attacker image identifier is exposed as `vitals.attimg` for other scripts. |
+| `FFF` | Merges HP, SP, both guild-point pools, both guild lines, and enemy name and health. Accepts Portal's compact form (for example `A322~B472`) and the alternating field/value form used by this project's earlier parser (`A~322~B~472`). The attacker image identifier is exposed as `vitals.attimg`. The Spellbound extension `N` is exposed as `vitals.roundcount` when the server sends it. |
 | `CAA`, `BAB` | Displays chat and incoming and outgoing tells while preserving empty fields and the message body. |
 | `AAC`, `AAF`, `BAE` | Updates the vitals window title with reboot time, uptime, and lag as each value arrives. |
 | `BAD`, `DDD` | Caches the room description and parsed exits. For an initialized mapper prompt, also populates `map.prompt` and raises `onNewRoom` when exits arrive for a known room. |
 
 The package handles eight of the 24 top-level message types in [Portal MIP v9](https://www.gameaxle.com/PortalMIP9.pdf). The other types cover sound and media, downloads and file transfer, editing, special text, gauge labels, and captions.
 
+For party chat, the receiver restores line boundaries inside a split message body, following the newline counting convention observed by the [Spellbound MUSHclient plugin](https://sourceforge.net/p/threekingdoms/code/ci/master/tree/Spellbound/). Other split payloads are joined at the frame's declared length.
+
 ## Script integration
 
 - Read the current values from `ThreeKlient.mip.vitals` and use `ThreeKlient.mip.hasEnemy()` for combat state. A killing blow to your current target clears it immediately. A repeated MIP report for that target is ignored until the server sends a target clear. A different MIP target can start combat immediately. Cached protocol state clears when connecting, disconnecting, or restarting MIP.
 - Subscribe to `ThreeKlientCombatChanged` to receive the current and previous target names. An empty name indicates no active target.
-- Subscribe to `ThreeKlientCharVitals` for composite updates, `mip.vitals` for server status, `ThreeKlientSessionReset` for session resets, and `ThreeKlientRound` for the two-second ticker.
-- Existing scripts can still assign `ThreeKlient.mip.vitalUpdateHook`. It runs once per accepted composite frame. The ticker retains its compatibility calls to profile functions such as `checkHP` and `checkSP`.
+- Subscribe to `ThreeKlientCharVitals` for composite updates, `mip.vitals` for server status, and `ThreeKlientSessionReset` for session resets.
+- Subscribe to `ThreeKlientMIPRound` for the first observed server round count and each change, including resets to zero.
+- Subscribe to `ThreeKlientCombatRound` for per-round guild actions. Named handlers receive the event name, the positive server round number, the current opponent, and the encounter ID. Duplicate or older counts produce no round event. The event fires after vitals are merged. Use `ThreeKlient.mip.isCurrentCombatRound(round, target, encounterId)` immediately before sending a combat command if the handler can be delayed or interrupted.
+- A matching killing blow, an enemy clear, or an `N = 0` update ends the active round sequence immediately. A client timer does not synthesize missing rounds.
 - Room data is available as `ThreeKlient.mip.room` and `ThreeKlient.mip.exits`. The latter is an array of exit commands.
 
 ## Optional gameplay tools
 
-The speedwalker and combat stepper include routes for common 3Kingdoms areas. The stepper starts when you invoke `/hunt` and stops with `/stop` or on disconnect. Set `stepperBot.partyMembers` to the lowercase names of your party members and named followers before using it. The stepper skips rooms containing a player outside that list. Edit `stepperBot.badmobs` to adjust which mobs it skips.
+The speedwalker and combat stepper include routes for common 3Kingdoms areas. The stepper starts when you invoke `/hunt` and stops with `/stop` or on disconnect. It completes one pending room scan on a Mudlet-recognized prompt or the fallback `stepperBot.promptPattern`, which defaults to a line containing only `>` with optional trailing whitespace. The stepper can move outside combat when no round count advances. If the game reports that an attack target is missing, it scans the room again and skips that target until it moves or finishes another fight. Set `stepperBot.partyMembers` to the lowercase names of your party members and named followers before using it. The stepper skips rooms containing a player outside that list. Edit `stepperBot.badmobs` to adjust which mobs it skips.
 
-Install the Sii add-on after 3Klient if you play that guild. Its automatic command sending starts disabled. See the [Sii README](siibot3k/README.md) for the controls.
+Install the Sii add-on after 3Klient if you play that guild. Its automatic command sending is enabled by default. Enter `/sii off` to disable it. See the [Sii README](siibot3k/README.md) for the controls.
 
 ## Damage tracking with the Numbers VAF
 
@@ -48,7 +52,7 @@ The trigger accepts both `1 time` and plural `times` reports. Each report adds t
 
 Zero-damage reports count as attempts and are included in the minimum, maximum, average, and population standard deviation. The summary breaks out zero-damage attacks and shows the average on damaging attacks when both kinds are present. These counts reflect the reports Mudlet receives, so an attempt without a matching message is absent.
 
-Any matching killing-blow message closes the current fight. An unrelated kill can split a fight, and leaving a fight without a killing-blow message can merge its totals into the next one. Session totals stay in memory across reconnects until you reset them or close the profile.
+A matching killing blow or a combat clear starts a one-second window for the final damage report. A new fight closes the previous record sooner. Unrelated kills leave the active damage record open. Session totals stay in memory across reconnects until you reset them or close the profile.
 
 ## Build and release
 

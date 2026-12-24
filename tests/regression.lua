@@ -1,7 +1,29 @@
 local line, selectedFirst, selectedLast
+local console, lineNumber, cursor = {}, 0, 0
 local events, commands, chat, notices = {}, {}, {}, {}
 local handlers, timers = {}, {}
 local nextTimer = 0
+local promptTriggers = {}
+local nextTrigger = 0
+
+local function registerPrompt(kind, callback)
+  nextTrigger = nextTrigger + 1
+  promptTriggers[nextTrigger] = {kind = kind, callback = callback}
+  return nextTrigger
+end
+
+function tempPromptTrigger(callback)
+  return registerPrompt("native", callback)
+end
+
+function tempRegexTrigger(pattern, callback)
+  assert(pattern == [[^>\s*$]])
+  return registerPrompt("fallback", callback)
+end
+
+function killTrigger(id)
+  promptTriggers[id] = nil
+end
 
 function registerNamedEventHandler(owner, name, event, callback)
   handlers[owner] = handlers[owner] or {}
@@ -35,24 +57,38 @@ end
 
 function killTimer(id) timers[id] = nil end
 function getCurrentLine() return line end
-function deleteLine() line = nil end
+function getLineNumber() return cursor end
+function moveCursor(_, y)
+  if console[y] == nil then return false end
+  cursor, line = y, console[y]
+  return true
+end
+function deleteLine()
+  line, console[cursor] = nil, ""
+end
 function deselect() selectedFirst, selectedLast = nil, nil end
 function echo(message) notices[#notices + 1] = message end
 cecho = echo
 
 function selectString(text, occurrence)
-  assert(occurrence == 1)
-  selectedFirst, selectedLast = line:find(text, 1, true)
+  local searchFrom = 1
+  for _ = 1, occurrence do
+    selectedFirst, selectedLast = line:find(text, searchFrom, true)
+    if not selectedLast then break end
+    searchFrom = selectedLast + 1
+  end
   return selectedFirst and selectedFirst - 1 or -1
 end
 
 function replace(text)
   line = line:sub(1, selectedFirst - 1) .. text .. line:sub(selectedLast + 1)
+  console[cursor] = line
 end
 
 function send(command) commands[#commands + 1] = command end
 function getCharacterName() return "Tester" end
 function saveWindowLayout() end
+function getTime() return "12:00:00.000" end
 function loadWindowLayout() end
 
 local startupEnabled = true
@@ -79,7 +115,9 @@ local function frame(code, payload, session)
 end
 
 local function receive(text)
-  line = text
+  lineNumber = lineNumber + 1
+  line, cursor = text, lineNumber
+  console[cursor] = text
   dofile("src/triggers/mip/MIP_Capture.lua")
   return line
 end
@@ -88,11 +126,11 @@ end
 dofile("siibot3k/src/scripts/Sii_Script.lua")
 Siibot3k.printEnv()
 Siibot3k.setAutomation(true)
-raiseEvent("ThreeKlientRound")
 equal(#commands, 0)
 assert(not Siibot3k.automationIsEnabled())
 
 dofile("src/scripts/mip/mip.lua")
+dofile("src/scripts/mip/capture.lua")
 dofile("src/scripts/three_klient.lua")
 dofile("src/scripts/mip/startup.lua")
 dofile("src/scripts/mip/startup.lua")
@@ -101,7 +139,9 @@ dofile("src/scripts/ui/chat_monitor.lua")
 
 local mip, ui = ThreeKlient.mip, ThreeKlient.ui
 local hookCalls, teardownCalls, statusUpdates = 0, 0, 0
-mip.vitalUpdateHook = function() hookCalls = hookCalls + 1 end
+registerNamedEventHandler("regression", "Vitals received", "ThreeKlientCharVitals", function()
+  hookCalls = hookCalls + 1
+end)
 
 local makeChat = ui.setupChat
 ui.setupChat = nil
@@ -165,6 +205,33 @@ equal(receive(foreign), foreign)
 local unsupported = frame("CAP", "text")
 equal(receive(unsupported), unsupported)
 
+local npcMetadata = "npc~Knight~An Honorable Knight~exa #N/say hi, #N/consider #N/kill #N"
+local nounMetadata = "noun~litter~litter~exa #N/search #N"
+local itemMetadata = "item~hole~There is a hole here~exa #N"
+local function metadataWithExtraWireBytes(payload, extraBytes)
+  return "#K%" .. mip.sessionCode .. ("%03dHAA"):format(3 + #payload + extraBytes) .. payload
+end
+
+equal(receive(frame("HAA", npcMetadata)), nil)
+equal(receive("Room " .. frame("HAB", nounMetadata) .. " description"), "Room  description")
+equal(receive("> " .. frame("HAA", itemMetadata)), "> ")
+local shortened = metadataWithExtraWireBytes(itemMetadata, 11)
+equal(receive(shortened), nil)
+equal(receive("There is a hole here."), "There is a hole here.")
+equal(receive(shortened .. frame("HAB", nounMetadata)), nil)
+local splitMetadata = metadataWithExtraWireBytes(itemMetadata, 9)
+local splitPrefix = splitMetadata:sub(1, -9)
+equal(receive(splitPrefix), splitPrefix)
+local splitRow = lineNumber
+equal(receive(splitMetadata:sub(-8)), nil)
+equal(console[splitRow], "")
+local foreignMetadata = frame("HAA", itemMetadata, "00001")
+equal(receive(foreignMetadata), foreignMetadata)
+local malformedMetadata = frame("HAB", "noun~litter")
+equal(receive(malformedMetadata), malformedMetadata)
+local unknownMetadata = frame("HAA", "unknown~hole~There is a hole here~exa #N")
+equal(receive(unknownMetadata), unknownMetadata)
+
 local beforeStatus = statusUpdates
 equal(receive("prefix " .. frame("AAC", "12:46") .. " text " .. frame("BAE", "0.5") .. " suffix"),
   "prefix  text  suffix")
@@ -183,6 +250,79 @@ equal(chat[#chat], "You tell Fred: Hi\n")
 local badTell = frame("BAB", "z~Fred~Hi")
 equal(receive(badTell), badTell)
 
+-- Every possible single split, including inside the marker, session, length and opcode.
+local splitVitals = frame("FFF", "A355~B500")
+for cut = 1, #splitVitals - 1 do
+  local before = hookCalls
+  local fragmentLine = lineNumber + 1
+  equal(receive("prefix " .. splitVitals:sub(1, cut)), "prefix " .. splitVitals:sub(1, cut))
+  equal(hookCalls, before)
+  equal(receive(splitVitals:sub(cut + 1) .. " suffix"), " suffix")
+  equal(console[fragmentLine], "prefix ")
+  equal(hookCalls, before + 1)
+  equal(mip.vitals.hpcur, 355)
+end
+
+local splitParty = frame("CAA", "ptell~Party~Ada~hello_world")
+local breakAt = assert(splitParty:find("hello", 1, true)) + 4
+local partyFirstLine = lineNumber + 1
+receive(splitParty:sub(1, 2))
+receive(splitParty:sub(3, breakAt))
+equal(receive(splitParty:sub(breakAt + 1) .. frame("FFF", "A356")), nil)
+equal(console[partyFirstLine], "")
+equal(console[partyFirstLine + 1], "")
+equal(chat[#chat], "hello\n_world\n")
+equal(mip.vitals.hpcur, 356)
+
+local abandoned = frame("FFF", "A420~B500"):sub(1, -2)
+local abandonedLine = lineNumber + 1
+receive(abandoned)
+equal(receive(frame("FFF", "A357")), nil)
+equal(console[abandonedLine], abandoned)
+equal(mip.vitals.hpcur, 357)
+
+local editedLine = lineNumber + 1
+receive(splitVitals:sub(1, 14))
+console[editedLine] = console[editedLine] .. " [external edit]"
+equal(receive(splitVitals:sub(15) .. " suffix"), " suffix")
+equal(console[editedLine], splitVitals:sub(1, 14) .. " [external edit]")
+equal(mip.vitals.hpcur, 355)
+receive(frame("FFF", "A357"))
+
+local incompleteClock = frame("AAC", "12:46"):sub(1, -2)
+local clockLine = lineNumber + 1
+receive(incompleteClock)
+equal(receive("Ordinary text from the game"), "Ordinary text from the game")
+equal(console[clockLine], incompleteClock)
+
+local pendingLine = lineNumber + 1
+receive(splitVitals:sub(1, 15))
+local expiry = timers[nextTimer]
+assert(expiry)
+timers[nextTimer] = nil
+expiry()
+equal(receive(splitVitals:sub(16)), splitVitals:sub(16))
+equal(console[pendingLine], splitVitals:sub(1, 15))
+equal(mip.vitals.hpcur, 357)
+
+local roundCounts = {}
+registerNamedEventHandler("regression", "MIP round", "ThreeKlientMIPRound", function(_, round)
+  roundCounts[#roundCounts + 1] = round
+end)
+local noticesBeforeMetadata = #notices
+equal(receive("> " .. frame("HAB", nounMetadata)), "> ")
+equal(#notices, noticesBeforeMetadata)
+receive(frame("FFF", "A~360~N~42"))
+equal(mip.vitals.roundcount, 42)
+receive(frame("FFF", "N42"))
+receive(frame("FFF", "N44"))
+equal(#roundCounts, 2)
+equal(roundCounts[1], 42)
+equal(roundCounts[2], 44)
+local badRound = frame("FFF", "N2.5")
+equal(receive(badRound), badRound)
+equal(mip.vitals.roundcount, 44)
+
 map = {}
 receive(frame("BAD", "Dark forest"))
 equal(mip.room, "Dark forest")
@@ -193,16 +333,20 @@ equal(map.prompt.exits, "n,e,ne,u")
 equal(mip.exits[3], "ne")
 equal(events[#events], "onNewRoom")
 
--- Commands are gated even when triggers fire while both packages are installed.
+-- The default works without /sii on. /sii off suppresses automatic commands.
+assert(Siibot3k.automationIsEnabled())
 local beforeCommands = #commands
-Siibot3k.onCorpse("Tester")
-raiseEvent("ThreeKlientRound")
-equal(#commands, beforeCommands)
-Siibot3k.setAutomation(true)
 Siibot3k.onCorpse("Someone else")
 equal(#commands, beforeCommands)
 Siibot3k.onCorpse("tester's broodlings")
 equal(#commands, beforeCommands + 4)
+matches = {"", "off"}
+dofile("siibot3k/src/aliases/sii_automation.lua")
+Siibot3k.onCorpse("Tester")
+equal(#commands, beforeCommands + 4)
+matches = {"", "on"}
+dofile("siibot3k/src/aliases/sii_automation.lua")
+assert(Siibot3k.automationIsEnabled())
 
 local function killTarget(target)
   matches = {"Party member dealt the killing blow to " .. target .. ".", "Party member", target}
@@ -215,30 +359,53 @@ registerNamedEventHandler("regression", "Combat transitions", "ThreeKlientCombat
     transitions[#transitions + 1] = {target, previous}
   end)
 
-receive(frame("FFF", "KThe Wraith~C99~D100~G90~H100~L100"))
-assert(mip.hasEnemy() and inCombat)
-local beforeAssault = #commands
-raiseEvent("ThreeKlientRound")
-equal(#commands, beforeAssault + 1)
-equal(commands[#commands], "assault")
+local combatRounds = {}
+registerNamedEventHandler("regression", "Combat rounds", "ThreeKlientCombatRound",
+  function(_, round, target, encounter)
+    combatRounds[#combatRounds + 1] = {round, target, encounter}
+  end)
+local function sent(command)
+  local count = 0
+  for _, value in ipairs(commands) do
+    if value == command then count = count + 1 end
+  end
+  return count
+end
+
+local beforeAssault = sent("assault")
+receive(frame("FFF", "KThe Wraith~C99~D100~G90~H100~L100~N1"))
+assert(mip.hasEnemy())
+equal(sent("assault"), beforeAssault + 1)
+equal(#combatRounds, 1)
+equal(combatRounds[1][1], 1)
+equal(combatRounds[1][2], "The Wraith")
+receive(frame("FFF", "N1"))
+receive(frame("FFF", "C98"))
+equal(sent("assault"), beforeAssault + 1)
+equal(#combatRounds, 1)
 
 killTarget("Unrelated guard")
-assert(mip.hasEnemy() and inCombat)
+assert(mip.hasEnemy())
 equal(mip.vitals.enemyname, "The Wraith")
 equal(#transitions, 1)
 
-receive(frame("FFF", "G10"))
-raiseEvent("ThreeKlientRound")
-equal(#commands, beforeAssault + 1)
+receive(frame("FFF", "G10~N2"))
+equal(sent("assault"), beforeAssault + 1)
+receive(frame("FFF", "G90~N4"))
+equal(sent("assault"), beforeAssault + 2)
+equal(#combatRounds, 3)
+equal(combatRounds[3][1], 4)
+receive(frame("FFF", "N3"))
+receive(frame("FFF", "N4"))
+equal(sent("assault"), beforeAssault + 2)
 killTarget("wraith")
-assert(not mip.hasEnemy() and not inCombat)
+assert(not mip.hasEnemy())
 equal(mip.vitals.enemyname, "")
 equal(transitions[2][1], "")
 equal(transitions[2][2], "The Wraith")
-receive(frame("FFF", "Kthe Wraith~L90~G90"))
+receive(frame("FFF", "Kthe Wraith~L90~G90~N5"))
 receive(frame("FFF", "L80"))
-raiseEvent("ThreeKlientRound")
-equal(#commands, beforeAssault + 1)
+equal(sent("assault"), beforeAssault + 2)
 equal(mip.vitals.enemyhp, nil)
 equal(#transitions, 2)
 
@@ -258,14 +425,68 @@ receive(frame("FFF", "K~L0"))
 receive(frame("FFF", "KGuard~L100"))
 assert(mip.hasEnemy())
 
+receive(frame("FFF", "N0"))
+receive(frame("FFF", "KGuard~N1"))
+equal(sent("assault"), beforeAssault + 3)
+assert(combatRounds[#combatRounds][3] ~= combatRounds[1][3])
+local previousEncounter = combatRounds[#combatRounds][3]
+receive(frame("FFF", "N0"))
+assert(not mip.hasEnemy())
+receive(frame("FFF", "N0"))
+receive(frame("FFF", "N2"))
+equal(sent("assault"), beforeAssault + 3)
+receive(frame("FFF", "N0"))
+receive(frame("FFF", "KGuard~N1"))
+equal(sent("assault"), beforeAssault + 4)
+assert(combatRounds[#combatRounds][3] ~= previousEncounter)
+receive(frame("FFF", "N0"))
+receive(frame("FFF", "KNew Guard~N0"))
+assert(not mip.hasEnemy())
+receive(frame("FFF", "N1"))
+equal(mip.vitals.enemyname, "New Guard")
+equal(sent("assault"), beforeAssault + 5)
+
+Siibot3k.toggleHealbot()
+local helpBefore = sent("ptell I need help!")
+local recoveryBefore = sent("collect dna from corpse")
+receive(frame("FFF", "A35~B100~E50~F200"))
+receive(frame("FFF", "A34~E49"))
+equal(sent("ptell I need help!"), helpBefore + 1)
+equal(sent("collect dna from corpse"), recoveryBefore + 1)
+
+-- The absolute fortitude cutoff works before a maximum arrives, with or without an enemy.
+dofile("src/aliases/start_mip.lua")
+assert(mip.vitals.gp1max == nil)
+receive(frame("FFF", "KGuard~N1~E100"))
+assert(mip.hasEnemy())
+local beforeFortCommands = #commands
+receive(frame("FFF", "E99"))
+local fortCommands = "unwrap|boost|envelop corpse|collect dna from corpse|icof"
+equal(table.concat(commands, "|", beforeFortCommands + 1), fortCommands)
+receive(frame("FFF", "N0~E0"))
+assert(not mip.hasEnemy())
+equal(#commands, beforeFortCommands + 5)
+receive(frame("FFF", "E100"))
+beforeFortCommands = #commands
+receive(frame("FFF", "E99"))
+equal(table.concat(commands, "|", beforeFortCommands + 1), fortCommands)
+receive(frame("FFF", "E100"))
+beforeFortCommands = #commands
+receive(frame("FFF", "E0~F0"))
+equal(#commands, beforeFortCommands)
+
 local oldSession = mip.sessionCode
+receive(frame("FFF", "A400"):sub(1, 14))
+local fragmentTimer = nextTimer
+assert(timers[fragmentTimer])
 raiseEvent("sysDisconnectionEvent")
-assert(not mip.hasEnemy() and not inCombat)
+equal(timers[fragmentTimer], nil)
+assert(not mip.hasEnemy())
 equal(mip.sessionCode, nil)
 equal(next(mip.vitals), nil)
 equal(mip.room, nil)
 assert(startupEnabled)
-assert(not Siibot3k.automationIsEnabled())
+assert(Siibot3k.automationIsEnabled())
 local stale = frame("FFF", "A322", oldSession)
 equal(receive(stale), stale)
 raiseEvent("sysConnectionEvent")
@@ -282,7 +503,7 @@ local function recordDamage(hits, amount)
 end
 
 recordDamage("1", "1,200")
-assert(not mip.hasEnemy() and not inCombat)
+assert(not mip.hasEnemy())
 recordDamage("2", "600")
 recordDamage("0", "0")
 recordDamage("1", "0")
@@ -309,6 +530,145 @@ equal(damage.session.history[2].attacks, 1)
 equal(damage.session.mobs["Training dummy"].combats, 2)
 damage.showSummary()
 assert(table.concat(notices):find("Last combat<reset>: Training dummy, <white>0", 1, true))
+
+-- A round reset stops commands before the final Numbers report arrives.
+damage.reset()
+receive(frame("FFF", "KTraining dummy~N1"))
+recordDamage("2", "600")
+receive(frame("FFF", "N0"))
+assert(not mip.hasEnemy())
+local closingTimer = damage.finishTimer
+assert(closingTimer)
+killTarget("training dummy")
+equal(damage.finishTimer, closingTimer)
+recordDamage("1", "300")
+equal(damage.session.combats, 0)
+local finish = timers[closingTimer]
+timers[closingTimer] = nil
+finish()
+equal(damage.session.history[1].totalDamage, 900)
+equal(damage.session.history[1].attacks, 2)
+
+-- A pending glance completes on either a native prompt or the text fallback.
+dofile("src/scripts/paulWalker/walker.lua")
+stepperBot.paths.regression = {"north", "south"}
+walker_current_path, walker_position = "regression", 1
+dofile("src/aliases/paulWalker/hunt.lua")
+equal(commands[#commands], "glance")
+equal(next(promptTriggers), nil)
+dofile("src/triggers/paulWalker/RoomTrigger.lua")
+local native = promptTriggers[stepperBot.handlerID.roomPrompt].callback
+local fallback = promptTriggers[stepperBot.handlerID.roomPromptFallback].callback
+local beforeMove = #commands
+receive(frame("FFF", "N0"))
+equal(#commands, beforeMove)
+native()
+fallback()
+equal(#commands, beforeMove + 1)
+equal(commands[#commands], "north")
+equal(next(promptTriggers), nil)
+
+dofile("src/triggers/paulWalker/RoomTrigger.lua")
+fallback()
+equal(#commands, beforeMove + 1)
+promptTriggers[stepperBot.handlerID.roomPromptFallback].callback()
+equal(commands[#commands], "south")
+dofile("src/triggers/paulWalker/RoomTrigger.lua")
+local stoppingPrompt = promptTriggers[stepperBot.handlerID.roomPrompt].callback
+dofile("src/aliases/paulWalker/stopBot.lua")
+local afterStop = #commands
+stoppingPrompt()
+equal(#commands, afterStop)
+equal(next(promptTriggers), nil)
+
+-- MIP traffic leaves prompts intact, and a missing mob can only restart one scan.
+local previousOutput = #notices
+equal(receive(">" .. frame("FFF", "N0")), ">")
+equal(#notices, previousOutput)
+
+walker_position = 1
+dofile("src/aliases/paulWalker/hunt.lua")
+dofile("src/triggers/paulWalker/RoomTrigger.lua")
+walker_mobs = {"white foot soldier"}
+local nativeAttack = promptTriggers[stepperBot.handlerID.roomPrompt].callback
+local fallbackAttack = promptTriggers[stepperBot.handlerID.roomPromptFallback].callback
+local beforeAttack = #commands
+nativeAttack()
+fallbackAttack()
+equal(#commands, beforeAttack + 1)
+equal(commands[#commands], "kill soldier")
+matches = {"There is no guard here.", "guard"}
+dofile("src/triggers/paulWalker/Missing_Target.lua")
+equal(#commands, beforeAttack + 1)
+matches = {"There is no soldier here.", "soldier"}
+dofile("src/triggers/paulWalker/Missing_Target.lua")
+dofile("src/triggers/paulWalker/Missing_Target.lua")
+equal(#commands, beforeAttack + 2)
+equal(commands[#commands], "glance")
+
+dofile("src/triggers/paulWalker/RoomTrigger.lua")
+walker_mobs = {"white foot soldier"}
+promptTriggers[stepperBot.handlerID.roomPromptFallback].callback()
+equal(#commands, beforeAttack + 3)
+equal(commands[#commands], "north")
+dofile("src/aliases/paulWalker/stopBot.lua")
+
+-- A finished fight queues one fresh room scan, even if MIP clears combat
+-- before the killing-blow text or the glance has no color-matched title.
+local function beginStepperFight()
+  walker_position = 1
+  dofile("src/aliases/paulWalker/hunt.lua")
+  dofile("src/triggers/paulWalker/RoomTrigger.lua")
+  walker_mobs = {"white foot soldier"}
+  promptTriggers[stepperBot.handlerID.roomPromptFallback].callback()
+  equal(commands[#commands], "kill soldier")
+end
+
+local function firePostKillTimer(id)
+  local run = assert(timers[id])
+  timers[id] = nil
+  run()
+end
+
+deadmanStatus = true
+mip.clearCombat()
+beginStepperFight()
+killTarget("Unrelated guard")
+equal(stepperBot.handlerID.afterKill, nil)
+receive(frame("FFF", "KThe White Foot Soldier~N1"))
+receive(frame("FFF", "N0"))
+local postKill = assert(stepperBot.handlerID.afterKill)
+killTarget("White Foot Soldier")
+equal(stepperBot.handlerID.afterKill, postKill)
+local beforeResume = #commands
+firePostKillTimer(postKill)
+equal(#commands, beforeResume + 1)
+equal(commands[#commands], "glance")
+equal(next(promptTriggers), nil)
+map = nil
+receive(frame("DDD", "n s"))
+local postKillPrompt = promptTriggers[stepperBot.handlerID.roomPromptFallback].callback
+postKillPrompt()
+postKillPrompt()
+equal(#commands, beforeResume + 2)
+equal(commands[#commands], "north")
+
+-- The text fallback works with no active MIP target and respects the deadman timer.
+beginStepperFight()
+killTarget("White Foot Soldier")
+postKill = assert(stepperBot.handlerID.afterKill)
+deadmanStatus = false
+beforeResume = #commands
+firePostKillTimer(postKill)
+equal(#commands, beforeResume)
+equal(commands[#commands], "kill soldier")
+dofile("src/aliases/paulWalker/stopBot.lua")
+
+Siibot3k.setAutomation(false)
+raiseEvent("sysDisconnectionEvent")
+raiseEvent("sysConnectionEvent")
+assert(not Siibot3k.automationIsEnabled())
+Siibot3k.setAutomation(true)
 
 raiseEvent("sysUninstall", "3Klient")
 equal(teardownCalls, 2)

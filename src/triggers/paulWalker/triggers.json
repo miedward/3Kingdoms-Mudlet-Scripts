@@ -40,6 +40,18 @@
               "script": ""
        },
        {
+              "name": "Missing Target",
+              "isActive": "yes",
+              "isFolder": "no",
+              "patterns": [
+                     {
+                            "pattern": "^There is no (.+) here\\.[ \\t]*$",
+                            "type": "regex"
+                     }
+              ],
+              "script": ""
+       },
+       {
               "name": "PlayerTrigger",
               "isActive": "yes",
               "isFolder": "no",
