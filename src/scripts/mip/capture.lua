@@ -33,6 +33,8 @@ local function inspectHeader(text)
 end
 
 local function isRoomMetadata(code, payload)
+  if code == "BAH" then return payload:match("^%d+~%s*%S") end
+  if code ~= "HAA" and code ~= "HAB" then return false end
   local kind, actions = payload:match("^([^~]+)~[^~]+~[^~]*~([^~]+)$")
   local knownKind = (code == "HAA" and (kind == "npc" or kind == "item" or kind == "player"))
     or (code == "HAB" and kind == "noun")
@@ -143,8 +145,7 @@ function mip.readMIP()
   local earlier, tail
 
   local function accept(code, payload, first, last, priorParts)
-    local roomMetadata = (code == "HAA" or code == "HAB") and isRoomMetadata(code, payload)
-    if not roomMetadata then
+    if not isRoomMetadata(code, payload) then
       if code == "CAA" then payload = partyPayload(payload, priorParts) end
       local apply, data = mip.prepareFrame(code, payload)
       if not apply then return end

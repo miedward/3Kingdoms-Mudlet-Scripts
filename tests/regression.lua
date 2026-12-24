@@ -232,6 +232,16 @@ equal(receive(malformedMetadata), malformedMetadata)
 local unknownMetadata = frame("HAA", "unknown~hole~There is a hole here~exa #N")
 equal(receive(unknownMetadata), unknownMetadata)
 
+local roomIDPayload = "29370~A Lonely Highway (e,w,ne)"
+local roomIDFrame = frame("BAH", roomIDPayload)
+equal(roomIDFrame:sub(9), "034BAH" .. roomIDPayload)
+equal(receive(roomIDFrame), nil)
+equal(receive("> " .. roomIDFrame .. "A Lonely Highway (e,w,ne)"), "> A Lonely Highway (e,w,ne)")
+local foreignRoomID = frame("BAH", roomIDPayload, "00001")
+equal(receive(foreignRoomID), foreignRoomID)
+local malformedRoomID = frame("BAH", "29370~")
+equal(receive(malformedRoomID), malformedRoomID)
+
 local beforeStatus = statusUpdates
 equal(receive("prefix " .. frame("AAC", "12:46") .. " text " .. frame("BAE", "0.5") .. " suffix"),
   "prefix  text  suffix")

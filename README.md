@@ -12,7 +12,7 @@ Use Mudlet 4.20 or later as the target for repository installation. A live 3King
 
 ## MIP coverage
 
-The handshake uses the 3Kingdoms `3klient` command and requests line feeds. The receiver checks the current session code and counts the three-letter opcode as part of the frame length. It can reassemble a marker, header, or payload split across multiple Mudlet lines. It removes handled frames next to ordinary text and removes earlier fragments when their console lines still match. It also hides recognized `HAA` and `HAB` room metadata, including frames whose displayed payload is shorter after Mudlet strips ANSI formatting. It leaves foreign, malformed, and other unsupported frames visible. Incomplete fragments expire after one second.
+The handshake uses the 3Kingdoms `3klient` command and requests line feeds. The receiver checks the current session code and counts the three-letter opcode as part of the frame length. It can reassemble a marker, header, or payload split across multiple Mudlet lines. It removes handled frames next to ordinary text and removes earlier fragments when their console lines still match. It also hides recognized `BAH` room ID metadata and `HAA` and `HAB` room metadata. The receiver can also hide shortened `HAA` and `HAB` payloads after Mudlet strips ANSI formatting. It leaves foreign, malformed, and other unsupported frames visible. Incomplete fragments expire after one second.
 
 | Frames | Behavior |
 | --- | --- |
