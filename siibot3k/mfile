@@ -2,7 +2,7 @@
     "package": "siibot3k",
     "title": "3Kingdoms Sii guild add-on",
     "description": "Optional Sii guild helpers for 3Klient, with automation enabled by default.",
-    "version": "0.3.0",
+    "version": "0.3.1",
     "author": "3Klient contributors",
     "icon": "",
     "dependencies": "3Klient",

@@ -73,16 +73,15 @@ local function normalizeSession(session)
   session.hits = session.hits or 0
   session.combats = session.combats or 0
   session.mobs = session.mobs or {}
-  session.history = session.history or {}
   session.samples = session.samples or {}
 
   for name, stats in pairs(session.mobs) do
     session.mobs[name] = normalizeMobStats(stats, name)
   end
 
-  for index, combat in ipairs(session.history) do
-    session.history[index] = normalizeCombat(combat)
-  end
+  local history = session.history
+  local latest = history and history[#history]
+  session.history = latest and {normalizeCombat(latest)} or {}
 
   return session
 end
@@ -267,7 +266,7 @@ function damage.finishCombat()
     end
 
     damage.session.combats = damage.session.combats + 1
-    damage.session.history[#damage.session.history + 1] = snapshot
+    damage.session.history[1] = snapshot
   end
 
   damage.current = newCombat()
@@ -299,9 +298,6 @@ function damage.recordHit(target, hits, dealt)
   if not damage.current.active then
     damage.beginCombat(target)
   end
-
-  damage.current = normalizeCombat(damage.current)
-  damage.session = normalizeSession(damage.session)
 
   damage.current.target = damage.current.target or target
   damage.current.totalDamage = damage.current.totalDamage + dealt
@@ -363,7 +359,7 @@ local function printMobSummary(title, container)
 end
 
 function damage.showSummary()
-  local lastCombat = damage.session.history[#damage.session.history]
+  local lastCombat = damage.session.history[1]
 
   cecho("\n<gold>Damage Summary<reset>\n")
   cecho(string.format(

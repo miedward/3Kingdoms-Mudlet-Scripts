@@ -5,6 +5,7 @@ local mip = ThreeKlient.mip
 mip.vitals = mip.vitals or {}
 mip.combat = mip.combat or {}
 local combat = mip.combat
+local waitingForRoomExits = false
 
 mip.codes = {
   CL_SEND_SOUND = "AAA",
@@ -24,6 +25,7 @@ mip.codes = {
   CL_GP2_MASK = "BBB",
   CL_HP_MASK = "BBC",
   CL_SP_MASK = "BBD",
+  CL_SEND_XP = "BCA",
   CL_SEND_CAPTION = "CAP",
   CL_SEND_BEGIN_FILE = "CDF",
   CL_SEND_CONT_FILE = "CCF",
@@ -96,6 +98,16 @@ local function decodeVitals(payload)
     end
   end
   if next(delta) then return delta end
+end
+
+local function decodeExperience(payload)
+  local total, start, nextLevel, level = payload:match("^(%d+)~(%d+)~(%d+)~(%d+)$")
+  if not total then return end
+
+  total, start, nextLevel, level = tonumber(total), tonumber(start), tonumber(nextLevel), tonumber(level)
+  -- Keep XP calculations exact on Mudlet's Lua 5.1 number type.
+  if math.max(total, start, nextLevel, level) > 2^53 - 1 then return end
+  return {xpTotal = total, xpLevelStart = start, xpNextLevel = nextLevel, level = level}
 end
 
 local function enemyKey(name)
@@ -200,10 +212,47 @@ local function mapperPrompt()
   end
 end
 
-local function updateRoom(room)
-  mip.room = room
+local function publishRoom(exits)
+  waitingForRoomExits = false
   local prompt = mapperPrompt()
-  if prompt then prompt.room = room end
+  if prompt then
+    prompt.room = mip.room
+    prompt.exits = table.concat(exits, ",")
+    raiseEvent("onNewRoom", prompt.exits)
+  end
+end
+
+local function decodeRoomShort(payload)
+  local id, short = payload:match("^(%d+)~%s*(%S.-)%s*$")
+  if not id then return end
+
+  local title, exitList = short:match("^(%S.-)%s+%(([^()]*)%)$")
+  local exits
+  if exitList then
+    exits = {}
+    if exitList:lower() ~= "none" and exitList:lower() ~= "no exits" then
+      for exit in exitList:gmatch("[^,]+") do
+        exit = exit:match("^%s*(.-)%s*$")
+        if exit ~= "" then exits[#exits + 1] = exit end
+      end
+    end
+  end
+  return {id = id, title = title or short, exits = exits}
+end
+
+local function updateRoomShort(room)
+  mip.roomId, mip.room, mip.exits = room.id, room.title, room.exits
+  waitingForRoomExits = not room.exits
+  raiseEvent("ThreeKlientMIPRoomShort", room.title, room.id)
+  if room.exits then publishRoom(room.exits) end
+end
+
+local function updateRoom(room)
+  -- Once this session provides room IDs, use BAH for the title and identity.
+  if mip.roomId then return end
+  mip.room = room
+  mip.exits = nil
+  waitingForRoomExits = true
 end
 
 local function updateExits(payload)
@@ -211,13 +260,9 @@ local function updateExits(payload)
   for exit in payload:gmatch("[^~%s]+") do
     exits[#exits + 1] = exit
   end
-  mip.exits = exits
+  if waitingForRoomExits or not mip.roomId then mip.exits = exits end
   raiseEvent("ThreeKlientMIPRoomExits")
-  local prompt = mapperPrompt()
-  if prompt then
-    prompt.exits = table.concat(exits, ",")
-    if prompt.room then raiseEvent("onNewRoom", prompt.exits) end
-  end
+  if waitingForRoomExits then publishRoom(exits) end
 end
 
 local statusFields = {AAC = "reboot", AAF = "uptime", BAE = "mudlag"}
@@ -225,6 +270,9 @@ local statusFields = {AAC = "reboot", AAF = "uptime", BAE = "mudlag"}
 function mip.prepareFrame(code, payload)
   if code == "FFF" then
     local delta = decodeVitals(payload)
+    if delta then return updateVitals, delta end
+  elseif code == "BCA" then
+    local delta = decodeExperience(payload)
     if delta then return updateVitals, delta end
   elseif code == "CAA" then
     local fields = splitFields(payload, 4)
@@ -237,6 +285,9 @@ function mip.prepareFrame(code, payload)
         and ThreeKlient.ui and ThreeKlient.ui.chatMonitor then
       return mip.parseTell, fields
     end
+  elseif code == "BAH" then
+    local room = decodeRoomShort(payload)
+    if room then return updateRoomShort, room end
   elseif code == "BAD" then
     return updateRoom, payload
   elseif code == "DDD" then
@@ -289,7 +340,8 @@ function mip.resetSession()
   for name in pairs(mip.vitals) do
     mip.vitals[name] = nil
   end
-  mip.room, mip.exits = nil, nil
+  mip.roomId, mip.room, mip.exits = nil, nil, nil
+  waitingForRoomExits = false
   notifyCombatChange(previous)
   raiseEvent("ThreeKlientSessionReset")
 end

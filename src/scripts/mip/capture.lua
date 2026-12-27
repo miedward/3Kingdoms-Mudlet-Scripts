@@ -33,7 +33,6 @@ local function inspectHeader(text)
 end
 
 local function isRoomMetadata(code, payload)
-  if code == "BAH" then return payload:match("^%d+~%s*%S") end
   if code ~= "HAA" and code ~= "HAB" then return false end
   local kind, actions = payload:match("^([^~]+)~[^~]+~[^~]*~([^~]+)$")
   local knownKind = (code == "HAA" and (kind == "npc" or kind == "item" or kind == "player"))
@@ -41,13 +40,19 @@ local function isRoomMetadata(code, payload)
   return knownKind and actions:match("#N%s*$")
 end
 
-local function roomMetadataEnd(text, first, last, code, nextHeader)
-  if code ~= "HAA" and code ~= "HAB" then return last end
-  -- Mudlet can strip ANSI bytes before the trigger sees the line. Recover only
-  -- when room metadata ends in a complete action at a visible frame boundary.
+local function visibleFrameEnd(text, first, last, code, nextHeader)
   local boundary = nextHeader and nextHeader - 1 or #text
-  if boundary < last and isRoomMetadata(code, text:sub(first + headerSize, boundary)) then
-    return boundary
+  if boundary >= last then return last end
+
+  if code == "HAA" or code == "HAB" then
+    -- Mudlet can strip ANSI bytes before the trigger sees the line.
+    if isRoomMetadata(code, text:sub(first + headerSize, boundary)) then return boundary end
+  elseif code == "CAA" and boundary == last - 1 then
+    -- A complete Slime Event message has been seen one byte short on screen.
+    local payload = text:sub(first + headerSize, boundary)
+    if payload:match("^slime chat~Slime Chat~[^~]+~%[Slime Event%]%s.+[.!?]%s*$") then
+      return boundary
+    end
   end
   return last
 end
@@ -161,7 +166,7 @@ function mip.readMIP()
     local combined = pending.text .. text
     local code, last, partial = inspectHeader(combined)
     local resync = combined:find(prefix, 2, true)
-    if last then last = roomMetadataEnd(combined, 1, last, code, resync) end
+    if last then last = visibleFrameEnd(combined, 1, last, code, resync) end
     local interrupted = resync and (not last or resync <= last)
     local incomplete = partial or (last and last > #combined)
     if not interrupted and incomplete and #pending.parts < fragmentLimit - 1 then
@@ -194,10 +199,10 @@ function mip.readMIP()
     searchFrom = first + #marker
     local last = size and first + size - 1
     local resync
-    if code == "HAA" or code == "HAB" or partial or (last and last > #text) then
+    if code == "HAA" or code == "HAB" or code == "CAA" or partial or (last and last > #text) then
       resync = text:find(prefix, searchFrom, true)
     end
-    if last then last = roomMetadataEnd(text, first, last, code, resync) end
+    if last then last = visibleFrameEnd(text, first, last, code, resync) end
     if partial or (last and last > #text) then
       if not resync then
         tail = text:sub(first)

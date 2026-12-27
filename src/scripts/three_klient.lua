@@ -12,8 +12,12 @@ local function updateUI()
 end
 
 local function onInstall(_, packageName)
-  if packageName:lower() == "3klient" then
-    raiseEvent("ThreeKlientInstalled")
+  if packageName:lower() ~= "3klient" then return end
+  raiseEvent("ThreeKlientInstalled")
+
+  local _, _, connected = getConnectionInfo()
+  if connected then
+    echo("\n3Klient installed. If you are already logged in, enter startMIP to start vitals and chat.\n")
   end
 end
 

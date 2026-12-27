@@ -2,7 +2,7 @@
     "package": "3Klient",
     "title": "3Kingdoms vitals and chat for Mudlet",
     "description": "Reads 3Kingdoms MIP for vitals, guild lines, chat, tells, room data, and server status. Includes optional speedwalking and combat routes.",
-    "version": "0.3.0",
+    "version": "0.3.1",
     "author": "Norea Armozel & Mike Edwards",
     "icon": "",
     "dependencies": "",

@@ -4,6 +4,7 @@ sii.config = sii.config or {}
 local automationEnabled = true
 local coreUninstalled = false
 local lastVitals = {}
+local lastGuildLines = {}
 local hpEmergency, fortEmergency = false, false
 
 local lastEnemyHealth = 100
@@ -21,7 +22,7 @@ local maxBoostLevel = 0
 local shielding = false
 local tanking = false
 local brawling = false
-local combatStartHandled = false
+local startedEncounter
 local totalBrawlerDamage = 0
 local highBrawlerHit = 0
 local lowBrawlerHit = 10000
@@ -90,22 +91,15 @@ sendCommand("ptell ---------------------------------------")
 
 end
 
-function sii.checkCombatStart()
-  if not sii.automationIsEnabled() then return end
-  if ThreeKlient.mip.hasEnemy() and not combatStartHandled then
-    combatStartHandled = true
-    sendCommand("subvert")
-  	if (tankname) then
-        sendCommand("amplify "..tankname)
-  	end
-  	if (lastBloodRushLevel > 0) then
-        sendCommand("bloodrush")
-  	end
-  	if (lastRootLevel > 0) then
-        sendCommand("root brood")
-  	end
+function sii.checkCombatStart(encounter)
+  if not encounter or startedEncounter == encounter then return end
+  if not sii.automationIsEnabled() or not ThreeKlient.mip.hasEnemy() then return end
 
-  end
+  startedEncounter = encounter
+  sendCommand("subvert")
+  if tankname then sendCommand("amplify " .. tankname) end
+  if lastBloodRushLevel > 0 then sendCommand("bloodrush") end
+  if lastRootLevel > 0 then sendCommand("root brood") end
 end
 
 function sii.checkControlLevel(currentLevel,maxLevel)
@@ -318,33 +312,23 @@ function sii.checkHP(currentHP, maxHP)
   if not healbot or not currentHP or not maxHP or maxHP <= 0 then return end
 
 
-  local hurtHP1 =  maxHP * .99
-  local hurtHP2 =  maxHP * .95
-  local hurtHP3 =  maxHP * .90
-  local hurtHP4 =  maxHP * .85
-  local hurtHP5 =  maxHP * .80
-  local hurtHP6 =  maxHP * .75
+  local scaledHP = currentHP * 100
   local dodgeHP =  maxHP * .40
   local dyingHP =  maxHP * .30
 
 
-  if ( healbot and (currentHP > hurtHP1) ) then
-	sii.setRegen(1)
-  end
-  if ( healbot and (currentHP > hurtHP2) and (currentHP < hurtHP1) ) then
-	sii.setRegen(2)
-  end
-  if ( healbot and (currentHP > hurtHP3) and (currentHP < hurtHP2) ) then
-	sii.setRegen(3)
-  end
-  if ( healbot and (currentHP > hurtHP4) and (currentHP < hurtHP3) ) then
-	sii.setRegen(4)
-  end
-  if ( healbot and (currentHP > hurtHP5) and (currentHP < hurtHP4) ) then
-	sii.setRegen(5)
-  end
-  if ( healbot and (currentHP < hurtHP5) ) then
-	sii.setRegen(6)
+  if scaledHP >= maxHP * 99 then
+    sii.setRegen(1)
+  elseif scaledHP >= maxHP * 95 then
+    sii.setRegen(2)
+  elseif scaledHP >= maxHP * 90 then
+    sii.setRegen(3)
+  elseif scaledHP >= maxHP * 85 then
+    sii.setRegen(4)
+  elseif scaledHP >= maxHP * 80 then
+    sii.setRegen(5)
+  else
+    sii.setRegen(6)
   end
   if (not overload and currentHP < dyingHP) then
     sii.toggleOverload()
@@ -361,7 +345,7 @@ function sii.checkHP(currentHP, maxHP)
 
   end
 
-  if ( overload and (currentHP > hurtHP1) ) then
+  if overload and scaledHP > maxHP * 99 then
 	sii.toggleOverload()
   end
 end
@@ -505,6 +489,15 @@ function sii.doRoot(rootLevel)
 	if (lastRootLevel > maxRootLevel) then
 		maxRootLevel=lastRootLevel
 	end
+end
+
+function sii.updateCombatBuffLevels(line)
+  -- A MIP guild line can wrap its contents in Portal color markers.
+  line = line:gsub("<[rygcvbs]([^>]+)>", "%1")
+  local bloodRush = tonumber(line:match("%f[%w]BR:%s*(%d+)%f[%D]"))
+  local root = tonumber(line:match("%f[%w]R:%s*(%d+)%f[%D]"))
+  if bloodRush then sii.doBloodRush(bloodRush) end
+  if root then sii.doRoot(root) end
 end
 
 function sii.doMitigate(mitigateLevel)
@@ -709,6 +702,15 @@ local function checkChangedVital(name, callback, allowMissingMaximum)
 end
 
 local function onVitals()
+  local vitals = ThreeKlient.mip.vitals
+  for _, field in ipairs({"gline1", "gline2"}) do
+    local line = vitals[field]
+    if line and line ~= lastGuildLines[field] then
+      lastGuildLines[field] = line
+      sii.updateCombatBuffLevels(line)
+    end
+  end
+
   if not sii.automationIsEnabled() then return end
   checkChangedVital("gp2", sii.checkControlLevel)
   if healbot then checkChangedVital("hp", sii.checkHP) end
@@ -717,10 +719,10 @@ local function onVitals()
 end
 
 local function onRound(_, round, target, encounter)
-  if not sii.automationIsEnabled() then return end
   local mip = ThreeKlient.mip
   if not mip.isCurrentCombatRound(round, target, encounter) then return end
-  sii.checkCombatStart()
+  sii.checkCombatStart(encounter)
+  if not sii.automationIsEnabled() then return end
 
   local vitals = mip.vitals
   if assaulting and vitals.spcur and vitals.spmax and vitals.spmax > 0
@@ -732,9 +734,15 @@ local function onRound(_, round, target, encounter)
   end
 end
 
+local function resetCombatBuffLevels()
+  lastGuildLines = {}
+  lastBloodRushLevel, lastRootLevel = 0, 0
+  startedEncounter = nil
+end
+
 local function resetSessionState()
   healbot = false
-  combatStartHandled = false
+  resetCombatBuffLevels()
   bubbling = false
   lastVitals = {}
   hpEmergency, fortEmergency = false, false
@@ -743,9 +751,7 @@ end
 registerNamedEventHandler("siibot3k", "Vitals changes", "ThreeKlientCharVitals", onVitals)
 registerNamedEventHandler("siibot3k", "Combat round", "ThreeKlientCombatRound", onRound)
 registerNamedEventHandler("siibot3k", "Disconnect", "sysDisconnectionEvent", resetSessionState)
-registerNamedEventHandler("siibot3k", "Combat transition", "ThreeKlientCombatChanged", function()
-  combatStartHandled = false
-end)
+registerNamedEventHandler("siibot3k", "MIP session reset", "ThreeKlientSessionReset", resetCombatBuffLevels)
 registerNamedEventHandler("siibot3k", "Core installed", "ThreeKlientInstalled", function()
   coreUninstalled = false
 end)

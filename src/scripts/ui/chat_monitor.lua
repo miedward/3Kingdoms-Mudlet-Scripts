@@ -10,9 +10,19 @@ mip.chatFilter = mip.chatFilter or {
   Gold_Divvy_2 = "All gold divvied",
 }
 
+-- Keep existing profile filters when this script is reloaded.
+if mip.chatFilter.Combat_Weakness == nil then
+  mip.chatFilter.Combat_Weakness = " looks visibly weaker!"
+end
+if mip.chatFilter.Combat_Vulnerability == nil then
+  mip.chatFilter.Combat_Vulnerability = " looks more vulnerable!"
+end
+
 local function display(message, body)
+  -- A tell can put the target in the sender field and begin its body with "looks".
+  local searchable = " " .. body
   for _, text in pairs(mip.chatFilter) do
-    if body:find(text, 1, true) then return end
+    if type(text) == "string" and searchable:find(text, 1, true) then return end
   end
   ui.chatMonitor:echo(message .. "\n")
 end

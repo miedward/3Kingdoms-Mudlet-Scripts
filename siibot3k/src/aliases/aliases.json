@@ -10,7 +10,7 @@
               "isActive": "yes",
               "isFolder": "no",
               "name": "set tank",
-              "regex": "/tank (.*)",
+              "regex": "^/tank (.*)$",
               "script": ""
        },
        {
@@ -24,7 +24,7 @@
               "isActive": "yes",
               "isFolder": "no",
               "name": "infest corpses",
-              "regex": "/inf (.*)",
+              "regex": "^/inf (.*)$",
               "script": ""
        },
        {
@@ -38,14 +38,14 @@
               "isActive": "yes",
               "isFolder": "no",
               "name": "Stop Bubble",
-              "regex": "/stopBubble",
+              "regex": "^/stopBubble$",
               "script": ""
        },
        {
               "isActive": "yes",
               "isFolder": "no",
               "name": "Start Bubble",
-              "regex": "/startBubble (\\w+) (.*)",
+              "regex": "^/startBubble (\\w+) (.*)$",
               "script": ""
        }
 ]

@@ -1,5 +1,17 @@
 [
        {
+              "name": "Sii Combat Buff Status",
+              "isActive": "yes",
+              "isFolder": "no",
+              "patterns": [
+                     {
+                            "pattern": "^\\s*(?:GL:.*\\bBrood:[ \\t]*\\d+[ \\t]+R:[ \\t]*\\d+|Bst:.*\\bBR:[ \\t]*\\d+)",
+                            "type": "regex"
+                     }
+              ],
+              "script": ""
+       },
+       {
               "name": "Sii HP Trigger",
               "isActive": "no",
               "isFolder": "no",

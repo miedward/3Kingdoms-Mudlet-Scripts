@@ -3,21 +3,21 @@
               "isActive": "yes",
               "isFolder": "no",
               "name": "speedwalk from",
-              "regex": "/home",
+              "regex": "^/home$",
               "script": ""
        },
        {
               "isActive": "yes",
               "isFolder": "no",
               "name": "speedwalk to",
-              "regex": "^/go (.*)",
+              "regex": "^/go (.+)$",
               "script": ""
        },
        {
               "isActive": "yes",
               "isFolder": "no",
               "name": "speedwalk list",
-              "regex": "/dirs",
+              "regex": "^/dirs$",
               "script": ""
        }
 ]

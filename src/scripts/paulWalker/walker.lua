@@ -1,12 +1,7 @@
 -- Run these commands as your player to enable this script to work
 -- aset look_monster bkred
--- aset room_short bkmagenta
+-- aset room_short bkmagenta (fallback when MIP room data is unavailable)
 -- aset look_player bkgreen
---  Corpse Trigger that looks something like:
---     if ( corpseHog > 0 and ((matches[2] == 'Hsima') or (matches[2] == "Hsima's broodlings"))) then
--- 		raiseEvent("walkerKillingBlow")
--- 		inCombat = false
--- 	end
 
 stepperBot = stepperBot or {}
 stepperBot.handlerID = stepperBot.handlerID or {}
@@ -363,12 +358,42 @@ function stepperBot.beginRoomScan()
 end
 
 local function resumeAfterKill()
-  if deadmanStatus then
-    raiseEvent("walkerKillingBlow")
-  else
+  if not deadmanStatus then
     cecho("\n<yellow>Deadman triggered I'm not going to move!")
     cecho("\n<yellow>Check tellhist then enter /stop and /hunt to continue.")
+    return
   end
+
+  walker_killing = false
+  pendingAttack = nil
+  failedTargets = {}
+  cecho(C_WALKPRE .. "Mob dead, next!\n")
+  stepperBot.requestRoom("glance")
+end
+
+local function cancelAfterKill()
+  local timer = stepperBot.handlerID.afterKill
+  if timer then
+    killTimer(timer)
+    stepperBot.handlerID.afterKill = nil
+  end
+end
+
+local function pauseForCombat(target)
+  cancelRoomPrompt()
+  cancelAfterKill()
+  stepperBot.awaitingRoom = false
+  walker_killing = true
+  pendingAttack = {mob = target:lower(), confirmed = true}
+end
+
+function stepperBot.pauseForRoomAttacker(line)
+  if not walker_active or not stepperBot.awaitingRoom then return false end
+  local attacker = line:match("^(.-)%s+attacking you!%.?%s*$")
+  if not attacker or attacker == "" then return false end
+  attacker = attacker:gsub("%s+%b[]", "")
+  pauseForCombat(attacker:match("^%s*(.-)%s*$"))
+  return true
 end
 
 local function matchesAttack(name)
@@ -389,18 +414,16 @@ function stepperBot.onKillingBlow(name, confirmed)
 
   local attack = pendingAttack
   stepperBot.handlerID.afterKill = tempTimer(3, function()
-    stepperBot.handlerID.afterKill = nil
     if walker_active and walker_killing and pendingAttack == attack then
-      resumeAfterKill()
+      stepperBot.handlerID.afterKill = nil
+      if not ThreeKlient.mip.hasEnemy() then resumeAfterKill() end
     end
   end)
 end
 
-local function onCombatChanged(_, target, previous)
-  -- Session resets also clear the target. Only a live MIP transition can resume the hunt.
-  if target == "" and ThreeKlient.mip.sessionCode then
-    stepperBot.onKillingBlow(previous, false)
-  end
+local function onCombatChanged(_, target)
+  -- A MIP clear can also mean combat ended without a kill. Wait for the text.
+  if walker_active and target ~= "" then pauseForCombat(target) end
 end
 
 function walkerEcho(s)
@@ -439,16 +462,6 @@ function stepperBot.step()
   end -- if
 end -- walker_step
 
-
-function walker_kb()
-  if walker_active then
-    walker_killing = false
-    pendingAttack = nil
-    failedTargets = {}
-    cecho(C_WALKPRE .. "Mob dead, next!\n")
-    stepperBot.requestRoom("glance")
-  end
-end
 
 local function t_has(tab, value)
   for i,v in ipairs(tab) do
@@ -526,7 +539,7 @@ end
 
 function stepperBot.onMissingTarget(name)
   if not walker_active or not walker_killing or not pendingAttack
-      or name:lower() ~= pendingAttack.target then return end
+      or pendingAttack.confirmed or pendingAttack.finished or name:lower() ~= pendingAttack.target then return end
 
   failedTargets[pendingAttack.mob] = true
   pendingAttack = nil
@@ -540,13 +553,21 @@ function stepperBot.onExit()
   stepperBot.awaitingRoom = false
   pendingAttack = nil
   failedTargets = {}
-  if stepperBot.handlerID.afterKill then
-    killTimer(stepperBot.handlerID.afterKill)
-    stepperBot.handlerID.afterKill = nil
-  end
+  cancelAfterKill()
   walker_active = false
   walker_killing = false
   stepperBot.fighting = false
+end
+
+function stepperBot.start()
+  stepperBot.onExit()
+  walker_active = true
+  local target = ThreeKlient.mip.combat.target
+  if target then
+    pauseForCombat(target)
+  else
+    stepperBot.requestRoom("glance")
+  end
 end
 
 ThreeKlient = ThreeKlient or {}
@@ -556,6 +577,6 @@ local user = ThreeKlient.config.user
 registerNamedEventHandler(user, "stepperBot.onExit", "sysExitEvent", stepperBot.onExit)
 registerNamedEventHandler(user, "stepperBot.onDisconnect", "sysDisconnectionEvent", stepperBot.onExit)
 registerNamedEventHandler(user, "stepperBot.onUninstall", "ThreeKlientUninstalled", stepperBot.onExit)
-registerNamedEventHandler(user, "stepperBot.walkerKillingBlow", "walkerKillingBlow", walker_kb)
 registerNamedEventHandler(user, "stepperBot.combatChanged", "ThreeKlientCombatChanged", onCombatChanged)
+registerNamedEventHandler(user, "stepperBot.roomShort", "ThreeKlientMIPRoomShort", stepperBot.beginRoomScan)
 registerNamedEventHandler(user, "stepperBot.roomExits", "ThreeKlientMIPRoomExits", stepperBot.beginRoomScan)

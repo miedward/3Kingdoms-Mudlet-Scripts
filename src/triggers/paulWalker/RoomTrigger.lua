@@ -1,3 +1,2 @@
-walker_roomPlayers = 0
-walker_mobs = {}
+-- Color is a fallback for arming the prompt. The scan data starts at the room request.
 stepperBot.beginRoomScan()
