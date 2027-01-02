@@ -149,19 +149,23 @@ function mip.readMIP()
   local frames, currentParts = {}, {}
   local earlier, tail
 
-  local function accept(code, payload, first, last, priorParts)
-    if not isRoomMetadata(code, payload) then
-      if code == "CAA" then payload = partyPayload(payload, priorParts) end
-      local apply, data = mip.prepareFrame(code, payload)
-      if not apply then return end
+  local function accept(code, payload, first, last, priorParts, endsAtFrameBoundary)
+    if code == "CAA" then payload = partyPayload(payload, priorParts) end
+    local apply, data = mip.prepareFrame(code, payload)
+    if apply then
       frames[#frames + 1] = {apply = apply, data = data}
+    elseif priorParts and not endsAtFrameBoundary and not isRoomMetadata(code, payload) then
+      -- An ignored frame has no decoded fields to help verify a continuation.
+      return false
     end
     currentParts[#currentParts + 1] = fragment(row, first, last)
     if priorParts then earlier = priorParts end
+    return true
   end
 
   local prefix = marker .. mip.sessionCode
   local searchFrom = 1
+  if pending and text:match("^>%s*$") then clearPending() end
   if pending then
     local combined = pending.text .. text
     local code, last, partial = inspectHeader(combined)
@@ -178,11 +182,13 @@ function mip.readMIP()
       local payload = combined:sub(headerSize + 1, last)
       local suffix = text:sub(consumed + 1)
       -- A continuation that ends inside ordinary text is ambiguous for free-text frames.
-      local atBoundary = suffix == "" or suffix:match("^%s") or suffix:sub(1, 3) == marker
+      local endsAtFrameBoundary = suffix == "" or suffix:sub(1, 3) == marker
+      local atBoundary = endsAtFrameBoundary or suffix:match("^%s")
       local clock = code == "AAC" or code == "AAF"
       if (clock and payload:match("^%d+:%d%d$")) or (not clock and (code == "FFF" or atBoundary)) then
-        accept(code, payload, 1, consumed, pending.parts)
-        searchFrom = consumed + 1
+        if accept(code, payload, 1, consumed, pending.parts, endsAtFrameBoundary) then
+          searchFrom = consumed + 1
+        end
       end
     end
     clearPending()

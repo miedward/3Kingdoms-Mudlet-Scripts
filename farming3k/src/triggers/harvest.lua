@@ -1,1 +1,1 @@
-Plant:harvest()
+Farm:stop(true)

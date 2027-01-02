@@ -1,1 +1,1 @@
-Farm.plant.health = tonumber(matches[2])
+Farm:recordGrowth(matches[2])

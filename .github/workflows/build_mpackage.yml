@@ -22,8 +22,9 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y lua5.1
       - name: Check Lua syntax and run regression tests
         run: |
-          find src siibot3k/src -name '*.lua' -exec luac5.1 -p {} +
+          find src siibot3k/src farming3k/src -name '*.lua' -exec luac5.1 -p {} +
           lua5.1 tests/regression.lua
+          lua5.1 tests/farming_regression.lua
       - name: Muddle 3Klient
         uses: demonnic/build-with-muddler@v1.4
       - name: Muddle Siibot

@@ -1,2 +1,1 @@
-Farm.plant:grow()
-Farm.time = Farm.time + 1
+Farm:onGrowthTick("shrink")

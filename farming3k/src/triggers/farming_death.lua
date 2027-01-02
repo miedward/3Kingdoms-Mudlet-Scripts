@@ -1,0 +1,1 @@
+Farm:stop(false, "death")

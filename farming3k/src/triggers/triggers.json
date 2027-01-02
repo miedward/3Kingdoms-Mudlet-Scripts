@@ -204,6 +204,34 @@
               "script": ""
        },
        {
+              "name": "farming death",
+              "isActive": "yes",
+              "isFolder": "no",
+              "patterns": [
+                     {
+                            "pattern": "^The .+ plant blinks its flowers twice at you",
+                            "type": "regex"
+                     },
+                     {
+                            "pattern": "^The roots of the .+ plant reach skyward",
+                            "type": "regex"
+                     },
+                     {
+                            "pattern": "^POOF![ \\t]+The .+ plant disappears",
+                            "type": "regex"
+                     },
+                     {
+                            "pattern": "^With a scream of anguish that pierces your soul, the",
+                            "type": "regex"
+                     },
+                     {
+                            "pattern": "^The .+ plant shrugs its leaves, points them upwards",
+                            "type": "regex"
+                     }
+              ],
+              "script": ""
+       },
+       {
               "name": "harvest",
               "isActive": "yes",
               "isFolder": "no",

@@ -1,6 +1,6 @@
 # 3Klient for Mudlet
 
-3Klient adds MIP vitals, guild status, chat, and tells to Mudlet profiles connected to 3Kingdoms. The repository also contains the optional [Sii guild add-on](siibot3k/README.md) and a separate farming package.
+3Klient adds MIP vitals, guild status, chat, and tells to Mudlet profiles connected to 3Kingdoms. The repository also contains the optional [Sii guild add-on](siibot3k/README.md) and the separate [Farming3k package](farming3k/README.md).
 
 ## Install and connect
 
@@ -12,7 +12,7 @@ Use Mudlet 4.20 or later as the target for repository installation. A live 3King
 
 ## MIP coverage
 
-The handshake uses the 3Kingdoms `3klient` command and requests line feeds. The receiver checks the current session code and counts the three-letter opcode as part of the frame length. It can reassemble a marker, header, or payload split across multiple Mudlet lines. It removes handled frames next to ordinary text and removes earlier fragments when their console lines still match. It also hides recognized `HAA` and `HAB` room metadata. The receiver can also hide shortened `HAA` and `HAB` payloads after Mudlet strips ANSI formatting. It leaves foreign, malformed, and other unsupported frames visible. Incomplete fragments expire after one second.
+The handshake uses the 3Kingdoms `3klient` command and requests line feeds. The receiver checks the current session code and counts the three-letter opcode as part of the frame length. It can reassemble a marker, header, or payload split across multiple Mudlet lines. It hides complete frames for the current session, including opcodes it does not act on, and preserves surrounding game text. The receiver can also recover shortened `HAA` and `HAB` payloads after Mudlet strips ANSI formatting. It leaves foreign frames, invalid headers, and ambiguous fragments visible. Incomplete fragments expire after one second.
 
 | Frames | Behavior |
 | --- | --- |
@@ -23,7 +23,7 @@ The handshake uses the 3Kingdoms `3klient` command and requests line feeds. The 
 | `BAH` | Uses the server room ID and short title as the primary room data. If the short includes an exit list, sends the complete room data to the mapper immediately. |
 | `BAD`, `DDD` | Older servers can supply a room title and exits separately. A `DDD` frame also supplies exits when a `BAH` short omits its exit list. |
 
-The package handles eight of the 24 top-level message types in [Portal MIP v9](https://www.gameaxle.com/PortalMIP9.pdf). The other types cover sound and media, downloads and file transfer, editing, special text, gauge labels, and captions.
+The package acts on eight of the 24 top-level message types in [Portal MIP v9](https://www.gameaxle.com/PortalMIP9.pdf). It silently discards media, download, file-transfer, and editing opcodes. It also hides other unhandled opcodes, including Windows Portal gauge masks and captions.
 
 For party chat, the receiver restores line boundaries inside a split message body, following the newline counting convention observed by the [Spellbound MUSHclient plugin](https://sourceforge.net/p/threekingdoms/code/ci/master/tree/Spellbound/). Other split payloads are joined at the frame's declared length. Complete Slime Event chat can also be recovered when the displayed frame is one byte short.
 

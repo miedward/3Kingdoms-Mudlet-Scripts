@@ -227,7 +227,7 @@ equal(mip.vitals.enemyname, "")
 equal(mip.vitals.enemyhp, 0)
 
 local malformed = frame("FFF", "B~500~A~invalid")
-equal(receive(malformed), malformed)
+equal(receive(malformed), nil)
 equal(mip.vitals.hpcur, 290)
 equal(mip.vitals.hpmax, 472)
 local truncated = frame("AAC", "12:46"):sub(1, -2)
@@ -235,7 +235,34 @@ equal(receive(truncated), truncated)
 local foreign = frame("AAC", "12:46", "00001")
 equal(receive(foreign), foreign)
 local unsupported = frame("CAP", "text")
-equal(receive(unsupported), unsupported)
+equal(receive(unsupported), nil)
+local beforeMediaCommands, beforeMediaEvents = #commands, #events
+local sound = frame("AAA", "soul_chuckle")
+equal(sound:sub(9), "015AAAsoul_chuckle")
+equal(receive(sound), nil)
+equal(receive("> " .. sound .. "ordinary text"), "> ordinary text")
+for code, payload in pairs({
+  AAB = "portrait~Portrait", AAD = "track~1", AAG = "clip~", AAH = "effect.wav~https://example.invalid/effect.wav",
+  BAF = "/obj/monster.c", CDF = "server-file.txt", CCF = "file contents", CEF = "", ZZZ = "future opcode"
+}) do
+  equal(receive(frame(code, payload)), nil)
+end
+equal(#commands, beforeMediaCommands)
+equal(#events, beforeMediaEvents)
+local foreignSound = frame("AAA", "soul_chuckle", "00001")
+equal(receive(foreignSound), foreignSound)
+local invalidSoundHeader = "#K%" .. mip.sessionCode .. "xx5AAAsoul_chuckle"
+equal(receive(invalidSoundHeader), invalidSoundHeader)
+
+local splitSound = sound:sub(1, -5)
+equal(receive(splitSound), splitSound)
+local soundRow = lineNumber
+equal(receive(sound:sub(-4)), nil)
+equal(console[soundRow], "")
+equal(receive(sound:sub(1, -2)), sound:sub(1, -2))
+equal(receive(">"), ">")
+equal(receive(sound:sub(1, -2)), sound:sub(1, -2))
+equal(receive("A room title."), "A room title.")
 
 local npcMetadata = "npc~Knight~An Honorable Knight~exa #N/say hi, #N/consider #N/kill #N"
 local nounMetadata = "noun~litter~litter~exa #N/search #N"
@@ -260,9 +287,9 @@ equal(console[splitRow], "")
 local foreignMetadata = frame("HAA", itemMetadata, "00001")
 equal(receive(foreignMetadata), foreignMetadata)
 local malformedMetadata = frame("HAB", "noun~litter")
-equal(receive(malformedMetadata), malformedMetadata)
+equal(receive(malformedMetadata), nil)
 local unknownMetadata = frame("HAA", "unknown~hole~There is a hole here~exa #N")
-equal(receive(unknownMetadata), unknownMetadata)
+equal(receive(unknownMetadata), nil)
 
 local roomIDPayload = "29370~A Lonely Highway (e,w,ne)"
 local roomIDFrame = frame("BAH", roomIDPayload)
@@ -275,7 +302,7 @@ equal(receive("> " .. roomIDFrame .. "A Lonely Highway (e,w,ne)"), "> A Lonely H
 local foreignRoomID = frame("BAH", roomIDPayload, "00001")
 equal(receive(foreignRoomID), foreignRoomID)
 local malformedRoomID = frame("BAH", "29370~")
-equal(receive(malformedRoomID), malformedRoomID)
+equal(receive(malformedRoomID), nil)
 
 local experiencePayload = "3121128200192~3105723672576~4658585509888~139"
 local experienceFrame = frame("BCA", experiencePayload)
@@ -299,7 +326,7 @@ equal(receive("> " .. experienceFrame .. "You hit Clay Golem 3 times for 15680 d
 local foreignExperience = frame("BCA", experiencePayload, "00001")
 equal(receive(foreignExperience), foreignExperience)
 local malformedExperience = frame("BCA", "3121128200192~3105723672576~invalid~139")
-equal(receive(malformedExperience), malformedExperience)
+equal(receive(malformedExperience), nil)
 equal(mip.vitals.xpTotal, 3121128200192)
 receive(frame("BCA", "4658585509888~4658585509888~6987878268416~140"))
 equal(mip.vitals.level, 140)
@@ -314,7 +341,7 @@ equal(receive("prefix " .. frame("AAC", "12:46") .. " text " .. frame("BAE", "0.
 equal(mip.vitals.reboot, "12:46")
 equal(mip.vitals.mudlag, "0.5")
 equal(statusUpdates, beforeStatus + 2)
-equal(receive(frame("CAF", "x") .. frame("AAF", "03:20")), frame("CAF", "x"))
+equal(receive(frame("CAF", "x") .. frame("AAF", "03:20")), nil)
 equal(mip.vitals.uptime, "03:20")
 
 receive(frame("CAA", "guild~~Ada~Ada: hello~again"))
@@ -355,7 +382,7 @@ equal(chat[#chat], slimeMessage .. "\n")
 equal(console[slimeRow], "")
 
 local badTell = frame("BAB", "z~Fred~Hi")
-equal(receive(badTell), badTell)
+equal(receive(badTell), nil)
 
 -- Every possible single split, including inside the marker, session, length and opcode.
 local splitVitals = frame("FFF", "A355~B500")
@@ -427,7 +454,7 @@ equal(#roundCounts, 2)
 equal(roundCounts[1], 42)
 equal(roundCounts[2], 44)
 local badRound = frame("FFF", "N2.5")
-equal(receive(badRound), badRound)
+equal(receive(badRound), nil)
 equal(mip.vitals.roundcount, 44)
 
 dofile("src/aliases/start_mip.lua")

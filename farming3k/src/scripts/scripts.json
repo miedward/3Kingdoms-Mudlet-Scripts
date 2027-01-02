@@ -8,7 +8,31 @@
        {
               "isActive": "yes",
               "isFolder": "no",
+              "name": "Experiment",
+              "script": ""
+       },
+       {
+              "isActive": "yes",
+              "isFolder": "no",
               "name": "Farm",
+              "script": ""
+       },
+       {
+              "isActive": "yes",
+              "isFolder": "no",
+              "name": "green pepper",
+              "script": ""
+       },
+       {
+              "isActive": "yes",
+              "isFolder": "no",
+              "name": "new potato",
+              "script": ""
+       },
+       {
+              "isActive": "yes",
+              "isFolder": "no",
+              "name": "boysenberry",
               "script": ""
        },
        {
